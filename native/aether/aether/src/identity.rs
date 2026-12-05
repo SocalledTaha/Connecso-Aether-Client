@@ -430,7 +430,7 @@ impl Store {
             .map_err(|e| AetherError::Other(format!("identity store parse: {e}")))?;
         if persisted.version == 0 || persisted.version > STORE_VERSION {
             return Err(AetherError::Other(format!(
-                "this identity store was written by a different version of WhiteAesther \
+                "this identity store was written by a different version of Connecso \
                  (format {}, this build reads {STORE_VERSION})",
                 persisted.version
             )));

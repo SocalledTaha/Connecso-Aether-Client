@@ -4,7 +4,7 @@ Status: **implemented in the Android preview.** The design below records the
 original proposal from 2026-08-19; implementation details have since changed.
 The current app has a native Chain bridge, `ChainController`, subscription and
 node selection UI, and an always-enabled through-tunnel route. See
-`app/src/main/java/com/whitedns/whiteaesther/core/ChainController.kt`,
+`app/src/main/java/com/whitedns/connecso/core/ChainController.kt`,
 `data/ChainSettings.kt`, and `ui/ChainScreen.kt` for the current implementation.
 
 ## The problem this solves
@@ -154,7 +154,7 @@ tunnel.
 
 - **Binary size.** mihomo is ~15 MB per ABI compressed. With three ABIs the APK
   grows accordingly; ABI splits are already enabled
-  (`WHITEAESTHER_DISABLE_ABI_SPLITS`), so per-device downloads stay close to one
+  (`CONNECSO_DISABLE_ABI_SPLITS`), so per-device downloads stay close to one
   architecture's worth.
 - **Battery and memory.** Two engines instead of one, with the tun stack in Go
   rather than in the Rust engine that owns it today. This is a real cost on a
@@ -203,4 +203,4 @@ estimate means anything:
 - Battery cost measured rather than assumed.
 
 The desktop implementation to read alongside this is
-`src-tauri/src/chain.rs` and `src/features/Chain.tsx` in `WhiteDNS/WhiteAesther`.
+`src-tauri/src/chain.rs` and `src/features/Chain.tsx` in `WhiteDNS/Connecso`.

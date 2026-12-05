@@ -1,6 +1,6 @@
 # Privacy
 
-WhiteAesther routes traffic only when the user explicitly starts whole-device
+Connecso routes traffic only when the user explicitly starts whole-device
 VPN or local SOCKS5 mode. The app does not include advertising, analytics, or
 developer-operated telemetry.
 

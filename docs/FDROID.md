@@ -30,7 +30,7 @@ questions, and the app key should not leave the release job.
 ```bash
 keytool -genkeypair -v \
   -keystore fdroid.p12 -storetype PKCS12 \
-  -alias whiteaesther-fdroid \
+  -alias connecso-fdroid \
   -keyalg RSA -keysize 4096 -validity 10000 \
   -dname "CN=Connecso Aether Client"
 base64 -w0 fdroid.p12
@@ -42,7 +42,7 @@ Then in the repository's Actions secrets:
 |---|---|
 | `FDROID_KEYSTORE_BASE64` | the base64 above |
 | `FDROID_KEYSTORE_PASSWORD` | the store password |
-| `FDROID_KEY_ALIAS` | `whiteaesther-fdroid` |
+| `FDROID_KEY_ALIAS` | `connecso-fdroid` |
 
 Keep `fdroid.p12` backed up with the app signing key. Losing it means every
 existing subscriber has to remove the repository and add it again, because the

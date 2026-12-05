@@ -87,7 +87,7 @@ function Test-ServerList([string]$list) {
         throw "$checkout is at $described, not $TunnelCoreRev. Delete it and run this again."
     }
 
-    $probe = Join-Path $checkout 'zz_whiteaesther_verify'
+    $probe = Join-Path $checkout 'zz_connecso_verify'
     New-Item -ItemType Directory -Force -Path $probe | Out-Null
     Copy-Item (Join-Path $here 'verify/main.go') (Join-Path $probe 'main.go') -Force
 
@@ -113,7 +113,7 @@ function Test-ServerList([string]$list) {
         # and is worth another try. Never retried away: an answer of N/430.
         $verdict = 'server entries verify against the signature key'
         foreach ($attempt in 1..3) {
-            $out = (go run ./zz_whiteaesther_verify $list $keyFile 2>&1 | Out-String).Trim()
+            $out = (go run ./zz_connecso_verify $list $keyFile 2>&1 | Out-String).Trim()
             $code = $LASTEXITCODE
             if ($code -eq 0 -or $out.Contains($verdict) -or $attempt -eq 3) { break }
             Write-Host "  the verifier did not run (attempt $attempt of 3); retrying" -ForegroundColor Yellow

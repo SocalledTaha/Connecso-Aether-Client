@@ -680,7 +680,7 @@ fn resolve_core_path(app: &AppHandle, requested: Option<&str>) -> Result<PathBuf
     if let Some(path) = non_empty(requested) {
         candidates.push(PathBuf::from(path));
     }
-    if let Ok(path) = std::env::var("WHITEAESTHER_CORE_PATH") {
+    if let Ok(path) = std::env::var("CONNECSO_CORE_PATH") {
         if !path.trim().is_empty() {
             candidates.push(PathBuf::from(path));
         }
@@ -723,7 +723,7 @@ fn resolve_core_path(app: &AppHandle, requested: Option<&str>) -> Result<PathBuf
             return Ok(canonical);
         }
     }
-    Err("Aether core was not found. Choose the aether executable in Preferences or set WHITEAESTHER_CORE_PATH.".into())
+    Err("Aether core was not found. Choose the aether executable in Preferences or set CONNECSO_CORE_PATH.".into())
 }
 
 fn core_version(path: &Path) -> Result<String, String> {

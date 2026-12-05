@@ -6,8 +6,8 @@
    all match what the APK actually contains.
 3. Run the local Rust, Gradle test, lint, preview, and stable release tasks.
    Confirm the generated `armeabi-v7a`, `arm64-v8a`, `x86_64`, and universal
-   APKs contain the intended native libraries -- both `libwhiteaesther_core.so`
-   and `libwhiteaestherchain.so`. An APK missing the second installs and runs
+   APKs contain the intended native libraries -- both `libconnecso_core.so`
+   and `libconnecsochain.so`. An APK missing the second installs and runs
    with the exit chain quietly reporting itself unavailable, so the release
    workflow asserts it rather than trusting the build.
 4. Configure the four Android signing secrets documented in `README.md`.

@@ -795,7 +795,7 @@ pub fn export_identity(base_config: &str) -> Result<String> {
 /// Cloudflare does not recognise, with the working one already gone.
 pub fn import_identity(base_config: &str, payload: &str) -> Result<()> {
     let envelope: ExportEnvelope = toml::from_str(payload).map_err(|e| {
-        AetherError::Other(format!("this is not a WhiteAesther identity file: {e}"))
+        AetherError::Other(format!("this is not a Connecso identity file: {e}"))
     })?;
 
     // Older formats are read, not refused: a backup is written once and
@@ -805,7 +805,7 @@ pub fn import_identity(base_config: &str, payload: &str) -> Result<()> {
     // writing the result over a working identity is worse than saying no.
     if envelope.version == 0 || envelope.version > IDENTITY_EXPORT_VERSION {
         return Err(AetherError::Other(format!(
-            "this file was written by a different version of WhiteAesther (format {}, this build reads {IDENTITY_EXPORT_VERSION})",
+            "this file was written by a different version of Connecso (format {}, this build reads {IDENTITY_EXPORT_VERSION})",
             envelope.version
         )));
     }
@@ -848,7 +848,7 @@ pub fn import_identity(base_config: &str, payload: &str) -> Result<()> {
 
     if ready.is_empty() {
         return Err(AetherError::Other(
-            "this file is a WhiteAesther identity backup but carries no identity".into(),
+            "this file is a Connecso identity backup but carries no identity".into(),
         ));
     }
 

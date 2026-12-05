@@ -1,4 +1,4 @@
-🛠 راهنمای تنظیمات جدید WhiteAesther 1.12.0
+🛠 راهنمای تنظیمات جدید Connecso 1.12.0
 
 با ارتقای هسته به Aether 2.3.0، تنظیمات TLS و ECH کامل‌تر شده‌اند. سه گزینهٔ زیر در Traffic → Advanced قرار دارند. اگر اتصال خوب کار می‌کند، دو کادر را خالی بگذار و Disable GREASE را تیک نزن؛ موتور از تنظیمات پیش‌فرض استفاده می‌کند.
 
@@ -41,9 +41,9 @@ ECH حالا روی H2 هم کار می‌کند و در اتصال خودکار
 مشکل تایپ در کادرهای تازه و خطای نبودن libc++_shared.so هم در نسخهٔ جدید اصلاح شده‌اند.
 
 📥 دریافت نسخهٔ 1.12.0:
-https://github.com/WhiteDNS/WhiteAestherMobile/releases/tag/v1.12.0
+https://github.com/WhiteDNS/ConnecsoAetherMobile/releases/tag/v1.12.0
 
 📖 آموزش کامل و روش برگشت به تنظیمات قبلی:
-https://github.com/WhiteDNS/WhiteAestherMobile/blob/main/docs/GUIDE.fa.md#aether-23
+https://github.com/WhiteDNS/ConnecsoAetherMobile/blob/main/docs/GUIDE.fa.md#aether-23
 
-#WhiteAesther #WhiteDNS #Aether
+#Connecso #WhiteDNS #Aether

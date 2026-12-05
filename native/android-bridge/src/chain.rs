@@ -44,7 +44,7 @@ use parking_lot::Mutex;
 /// subscription reaches the network.
 const ACTION_TIMEOUT: Duration = Duration::from_secs(60);
 
-const LIBRARY: &[u8] = b"libwhiteaestherchain.so\0";
+const LIBRARY: &[u8] = b"libconnecsochain.so\0";
 
 type InvokeMethod = unsafe extern "C" fn(*mut c_void, *mut c_char);
 type SetEventListener = unsafe extern "C" fn(*mut c_void);

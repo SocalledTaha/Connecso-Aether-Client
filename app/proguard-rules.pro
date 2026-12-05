@@ -2,9 +2,9 @@
     native <methods>;
 }
 
--keep class com.whitedns.whiteaesther.core.NativeAetherBridge { *; }
--keep interface com.whitedns.whiteaesther.core.NativeSocketProtector { *; }
--keep interface com.whitedns.whiteaesther.core.NativeEngineListener { *; }
+-keep class com.connecso.aether.core.NativeAetherBridge { *; }
+-keep interface com.connecso.aether.core.NativeSocketProtector { *; }
+-keep interface com.connecso.aether.core.NativeEngineListener { *; }
 
 # Tor's native side reaches into TorService by name. `torConfiguration` is a
 # long holding a pointer into libtor, looked up with GetFieldID at runtime, and

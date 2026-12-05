@@ -128,7 +128,7 @@ fn quarantine(path: &str) -> Option<PathBuf> {
 /// is what stops the two drifting into disagreeing about what is valid.
 pub fn parse(text: &str) -> Result<Identity> {
     let persisted: PersistedIdentity = toml::from_str(text)
-        .map_err(|e| AetherError::Other(format!("this is not a WhiteAesther identity: {e}")))?;
+        .map_err(|e| AetherError::Other(format!("this is not a Connecso identity: {e}")))?;
     Identity::try_from(persisted)
         .map_err(|e| AetherError::Other(format!("this identity is not usable: {e}")))
 }

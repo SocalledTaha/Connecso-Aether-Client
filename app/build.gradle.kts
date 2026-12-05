@@ -11,24 +11,24 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 /**
  * Which architectures this build carries.
  *
- * All three unless asked otherwise. `-PWHITEAESTHER_ABIS=x86_64` narrows it,
+ * All three unless asked otherwise. `-PCONNECSO_ABIS=x86_64` narrows it,
  * which exists for one reason: the native side is a Rust core plus two Go
  * engines, and building all three architectures of that takes minutes that a
  * change being tried on one emulator does not need to spend. Release builds
  * pass nothing and get everything, so this cannot quietly ship a partial APK.
  */
-val androidAbis = providers.gradleProperty("WHITEAESTHER_ABIS")
+val androidAbis = providers.gradleProperty("CONNECSO_ABIS")
     .map { asked -> asked.split(",").map(String::trim).filter(String::isNotEmpty) }
     .orElse(listOf("armeabi-v7a", "arm64-v8a", "x86_64"))
     .get()
 // Keep a local preview installable over the previous preview APK. Release
 // workflows still supply their monotonically increasing run-based code.
-val appVersionCode = providers.gradleProperty("WHITEAESTHER_VERSION_CODE").orElse("18").map { it.toInt() }
+val appVersionCode = providers.gradleProperty("CONNECSO_VERSION_CODE").orElse("19").map { it.toInt() }
 
 /**
  * What the build calls itself when the release workflow has not said.
  *
- * Only that workflow passes WHITEAESTHER_VERSION_NAME, so every other build --
+ * Only that workflow passes CONNECSO_VERSION_NAME, so every other build --
  * local, CI, and every preview APK handed to someone to test -- used to claim
  * 0.1.0, a version that has never been released. A tester reporting against it
  * was reporting against a number nobody could match to a build, and the same
@@ -40,8 +40,8 @@ val appVersionCode = providers.gradleProperty("WHITEAESTHER_VERSION_CODE").orEls
  * claim to be a release.
  */
 val describedVersion = providers.of(GitDescribeSource::class) {}.orElse("0.0.0-unknown")
-val appVersionName = providers.gradleProperty("WHITEAESTHER_VERSION_NAME").orElse(describedVersion)
-val abiSplitsEnabled = providers.gradleProperty("WHITEAESTHER_DISABLE_ABI_SPLITS")
+val appVersionName = providers.gradleProperty("CONNECSO_VERSION_NAME").orElse(describedVersion)
+val abiSplitsEnabled = providers.gradleProperty("CONNECSO_DISABLE_ABI_SPLITS")
     .map { !it.toBoolean() }
     .orElse(true)
 
@@ -59,7 +59,7 @@ val androidNdkHome = providers.environmentVariable("ANDROID_NDK_HOME")
     .map { it.replace('\\', '/') }
 
 android {
-    namespace = "com.whitedns.whiteaesther"
+    namespace = "com.connecso.aether"
     // 37 because tor-android requires it, and only for compiling:
     // targetSdk stays at 36 deliberately. Raising that is a behaviour
     // change for every permission and background rule in the app, and it
@@ -91,13 +91,13 @@ android {
         // On by default, because a sideloaded APK has no other way to be told
         // about a release -- and telling people to fetch one from a website is
         // the moment an attacker most wants to be the website. An F-Droid build
-        // passes -PWHITEAESTHER_NO_SELF_UPDATE=true: two updaters for one app
+        // passes -PCONNECSO_NO_SELF_UPDATE=true: two updaters for one app
         // means whichever runs first wins, and the user is left on a version
         // neither of them thinks it installed.
         buildConfigField(
             "boolean",
             "SELF_UPDATE",
-            providers.gradleProperty("WHITEAESTHER_NO_SELF_UPDATE")
+            providers.gradleProperty("CONNECSO_NO_SELF_UPDATE")
                 .map { (!it.toBoolean()).toString() }
                 .orElse("true")
                 .get(),
@@ -131,10 +131,10 @@ android {
         }
     }
 
-    val releaseStore = providers.gradleProperty("WHITEAESTHER_KEYSTORE_PATH").orNull
-    val releaseStorePassword = providers.gradleProperty("WHITEAESTHER_KEYSTORE_PASSWORD").orNull
-    val releaseAlias = providers.gradleProperty("WHITEAESTHER_KEY_ALIAS").orNull
-    val releaseKeyPassword = providers.gradleProperty("WHITEAESTHER_KEY_PASSWORD").orNull
+    val releaseStore = providers.gradleProperty("CONNECSO_KEYSTORE_PATH").orNull
+    val releaseStorePassword = providers.gradleProperty("CONNECSO_KEYSTORE_PASSWORD").orNull
+    val releaseAlias = providers.gradleProperty("CONNECSO_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.gradleProperty("CONNECSO_KEY_PASSWORD").orNull
     if (listOf(releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword).all { it != null }) {
         signingConfigs.create("release") {
             storeFile = file(releaseStore!!)
@@ -185,6 +185,8 @@ android {
         jniLibs.excludes += setOf(
             "**/libboringtun-*.so",
             "**/libquiche.so",
+            // Stale output from builds made before the native library rename.
+            "**/libwhiteaesther_core.so",
         )
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",

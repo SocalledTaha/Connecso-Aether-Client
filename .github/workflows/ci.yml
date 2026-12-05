@@ -99,7 +99,7 @@ jobs:
           for abi in armeabi-v7a arm64-v8a x86_64; do
             apk="${apk_dir}/app-preview-${abi}-debug.apk"
             test -f "$apk"
-            jar tf "$apk" | grep -F "lib/${abi}/libwhiteaesther_core.so"
+            jar tf "$apk" | grep -F "lib/${abi}/libconnecso_core.so"
             python3 tools/verify_native_dependencies.py \
               --ndk "${ANDROID_HOME}/ndk/29.0.14206865" "$apk"
             # The Psiphon carrier, both halves of it. The tunnel core is a
@@ -111,11 +111,11 @@ jobs:
             jar tf "$apk" | grep -qF "assets/psiphon_server_entries.txt"
             # The chain engine, without which nothing but Aether alone can
             # connect, and Tor with both of its transports.
-            jar tf "$apk" | grep -F "lib/${abi}/libwhiteaestherchain.so"
+            jar tf "$apk" | grep -F "lib/${abi}/libconnecsochain.so"
             jar tf "$apk" | grep -F "lib/${abi}/libtor.so"
             jar tf "$apk" | grep -F "lib/${abi}/liblyrebird.so"
             jar tf "$apk" | grep -F "lib/${abi}/libsnowflake.so"
-            test "$(jar tf "$apk" | grep -c '^lib/.*/libwhiteaesther_core\.so$')" -eq 1
+            test "$(jar tf "$apk" | grep -c '^lib/.*/libconnecso_core\.so$')" -eq 1
             ! jar tf "$apk" | grep -E 'lib(quiche|boringtun.*)\.so'
             "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS}/aapt2" \
               dump xmltree --file AndroidManifest.xml "$apk" | grep -F 'AetherVpnService'
@@ -126,11 +126,11 @@ jobs:
           python3 tools/verify_native_dependencies.py \
             --ndk "${ANDROID_HOME}/ndk/29.0.14206865" "$universal"
           for abi in armeabi-v7a arm64-v8a x86_64; do
-            jar tf "$universal" | grep -F "lib/${abi}/libwhiteaesther_core.so"
+            jar tf "$universal" | grep -F "lib/${abi}/libconnecso_core.so"
           done
           # Every engine, once per ABI: the universal APK is the one people
           # take when they are not sure which phone they have.
-          for lib in libwhiteaesther_core libwhiteaestherchain libgojni libtor liblyrebird libsnowflake; do
+          for lib in libconnecso_core libconnecsochain libgojni libtor liblyrebird libsnowflake; do
             test "$(jar tf "$universal" | grep -c "^lib/.*/${lib}\.so$")" -eq 3
           done
           ! jar tf "$universal" | grep -E 'lib(quiche|boringtun.*)\.so'
@@ -138,7 +138,7 @@ jobs:
       - name: Upload preview APK and reports
         uses: actions/upload-artifact@v7
         with:
-          name: whiteaesther-preview
+          name: connecso-preview
           path: |
             app/build/outputs/apk/preview/debug/*.apk
             app/build/reports/tests/

@@ -17,7 +17,7 @@ that has never heard of the calling goroutine. It survived two connect cycles an
 died in a cgo callback on the third.
 
 The rule that follows: **exactly one Go library in the process.** Ours is Rust
-(`libwhiteaesther_core.so`), so Rust plus one Go library is fine. A second Go
+(`libconnecso_core.so`), so Rust plus one Go library is fine. A second Go
 library is not.
 
 **A pre-opened fd works.** FlClash's core exports `startTUN` taking a descriptor,
@@ -42,7 +42,7 @@ supports.
 **Reuse the build, keep the surface thin.** Take whitevpn2's proven pipeline and
 mihomo patch, and expose only start/stop/action. Configuration rendering and the
 node model port from the desktop's `src-tauri/src/chain.rs` into Kotlin, so the
-two WhiteAesther clients stay one feature rather than diverging into two.
+two Connecso clients stay one feature rather than diverging into two.
 
 **Ship `through_tunnel`, default on, as on desktop.** Nodes are dialled through
 the tunnel by default, which is what hides the node address and SNI from the

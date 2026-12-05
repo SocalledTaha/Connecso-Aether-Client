@@ -18,7 +18,7 @@ use crate::{call_socket_protector, java_string};
 /// Separate from starting it so the UI can hide the feature on a build that
 /// does not ship it, rather than offering a switch that always fails.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeAvailable(
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeAvailable(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -37,7 +37,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 /// desktop client shipped a version that parsed `/version` at 35 bytes and
 /// failed on the node list for exactly that reason.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeInvoke<
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeInvoke<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -57,7 +57,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 
 /// Hands mihomo the tun descriptor. Ownership passes to the chain.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeStartTun<
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeStartTun<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -91,7 +91,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 /// Pulled rather than pushed because these arrive on Go's own threads, and
 /// pushing would mean attaching each one to the JVM for a log line.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeDrainEvents<
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeDrainEvents<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -118,7 +118,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 /// Starts delivering mihomo's events into the buffer [`nativeDrainEvents`]
 /// reads.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeListenForEvents(
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeListenForEvents(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -130,7 +130,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeStopTun(
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeStopTun(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) {
@@ -143,7 +143,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nat
 /// downloads and health checks -- and the tun carries a default route. Every one
 /// of those that is not protected is captured by the tunnel mihomo is building.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeChainBridge_nativeSetSocketProtector<
+pub extern "system" fn Java_com_connecso_aether_core_NativeChainBridge_nativeSetSocketProtector<
     'local,
 >(
     env: JNIEnv<'local>,

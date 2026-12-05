@@ -10,6 +10,7 @@
     <color name="widget_text">#0B1513</color>
     <color name="widget_text_dim">#4C5E59</color>
     <color name="widget_brand">#0B8F6C</color>
+    <color name="widget_power_off">#159FC2</color>
     <color name="widget_track">#DDE8E4</color>
     <color name="widget_on_brand">#FFFFFF</color>
     <color name="widget_signal_idle">#7C8D88</color>

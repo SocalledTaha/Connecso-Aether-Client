@@ -37,7 +37,7 @@ const browser = spawn(chromePath, [
   "--hide-scrollbars",
   `--remote-debugging-port=${port}`,
   "--remote-allow-origins=*",
-  "--user-data-dir=C:\\Users\\alexa\\AppData\\Local\\Temp\\WhiteAestherV2Cdp",
+  "--user-data-dir=C:\\Users\\alexa\\AppData\\Local\\Temp\\ConnecsoV2Cdp",
   "about:blank",
 ], { stdio: "ignore", windowsHide: true })
 

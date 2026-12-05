@@ -95,7 +95,7 @@ try {
 
         $dir = Join-Path $out $name
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        $so = Join-Path $dir 'libwhiteaestherchain.so'
+        $so = Join-Path $dir 'libconnecsochain.so'
 
         $env:CGO_ENABLED = '1'
         $env:GOOS   = 'android'

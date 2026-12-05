@@ -1,7 +1,7 @@
 # Third-party notices
 
 Connecso Aether Client is distributed under [AGPL-3.0](LICENSE) and is derived
-from WhiteAestherMobile, also licensed under AGPL-3.0. Upstream attribution and
+from an earlier Connecso mobile client iteration, also licensed under AGPL-3.0. Upstream attribution and
 third-party notices are retained below. It embeds components under AGPL-3.0
 and GPL-3.0; both are listed below with where to get their source.
 
@@ -44,7 +44,7 @@ reaches tor through `info.guardianproject:tor-android` instead. See
 
 Source for the complete original is at the revision named above.
 
-Shipped as `libwhiteaesther_core.so`.
+Shipped as `libconnecso_core.so`.
 
 ## FlClash core — GPL-3.0
 
@@ -59,13 +59,13 @@ The proxy engine inside that library is
 `80362fc1895dcf60b79b562896653046e0687413`, a fork of
 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo).
 
-**Modified by WhiteAesther.** One change, kept as a patch rather than a fork so
+**Modified by Connecso.** One change, kept as a patch rather than a fork so
 it is legible on its own: `native/chain/patches/0001-reality-client-version.patch`.
 mihomo advertises a hardcoded REALITY client version of 1.8.2 in the ClientHello
 session id, while Xray builds those bytes from its own version, so a current
 Xray server rejects the handshake outright.
 
-Shipped as `libwhiteaestherchain.so`.
+Shipped as `libconnecsochain.so`.
 
 ### Getting the source
 
@@ -144,7 +144,7 @@ licence; the GPL-3.0 text is in [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt).
 ## BoringSSL Rust bindings — MIT
 
 `boring-sys` 5.3.0 is vendored under `native/third-party/boring-sys-5.3` under its
-MIT license. WhiteAesther normalizes `.exe` paths from cargo-ndk on Windows and
+MIT license. Connecso normalizes `.exe` paths from cargo-ndk on Windows and
 quotes the generated NASM include path in BoringSSL's CMake file so host builds
 work in directories containing spaces. Cryptographic runtime source is not
 modified. Details are in `native/third-party/README.md`.

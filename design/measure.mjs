@@ -11,7 +11,7 @@ const delay = (ms) => new Promise((r) => setTimeout(r, ms))
 const browser = spawn("C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", [
   "--headless=new", "--disable-gpu", "--hide-scrollbars",
   `--remote-debugging-port=${port}`, "--remote-allow-origins=*",
-  "--user-data-dir=C:\\Users\\alexa\\AppData\\Local\\Temp\\WhiteAestherMeasure", "about:blank",
+  "--user-data-dir=C:\\Users\\alexa\\AppData\\Local\\Temp\\ConnecsoMeasure", "about:blank",
 ], { stdio: "ignore", windowsHide: true })
 
 for (let i = 0; i < 60; i += 1) {

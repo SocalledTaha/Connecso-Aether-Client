@@ -155,15 +155,15 @@ jobs:
         run: |
           set -euo pipefail
           args=(
-            "-PWHITEAESTHER_VERSION_NAME=${{ steps.version.outputs.name }}"
-            "-PWHITEAESTHER_VERSION_CODE=${{ steps.version.outputs.code }}"
-            "-PWHITEAESTHER_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
-            "-PWHITEAESTHER_KEYSTORE_PASSWORD=$STORE_PASSWORD"
-            "-PWHITEAESTHER_KEY_ALIAS=$KEY_ALIAS_CLEAN"
-            "-PWHITEAESTHER_KEY_PASSWORD=$KEY_PASSWORD_CLEAN"
+            "-PCONNECSO_VERSION_NAME=${{ steps.version.outputs.name }}"
+            "-PCONNECSO_VERSION_CODE=${{ steps.version.outputs.code }}"
+            "-PCONNECSO_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+            "-PCONNECSO_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            "-PCONNECSO_KEY_ALIAS=$KEY_ALIAS_CLEAN"
+            "-PCONNECSO_KEY_PASSWORD=$KEY_PASSWORD_CLEAN"
           )
           ./gradlew assembleStableRelease "${args[@]}"
-          ./gradlew bundleStableRelease -PWHITEAESTHER_DISABLE_ABI_SPLITS=true "${args[@]}"
+          ./gradlew bundleStableRelease -PCONNECSO_DISABLE_ABI_SPLITS=true "${args[@]}"
 
       - name: Verify signatures and collect assets
         shell: bash
@@ -180,12 +180,12 @@ jobs:
             "$signer" verify --verbose "$apk"
             python3 tools/verify_native_dependencies.py \
               --ndk "${ANDROID_HOME}/ndk/29.0.14206865" "$apk"
-            jar tf "$apk" | grep -F "lib/${abi}/libwhiteaesther_core.so"
-            test "$(jar tf "$apk" | grep -c '^lib/.*/libwhiteaesther_core\.so$')" -eq 1
+            jar tf "$apk" | grep -F "lib/${abi}/libconnecso_core.so"
+            test "$(jar tf "$apk" | grep -c '^lib/.*/libconnecso_core\.so$')" -eq 1
             # An APK missing this installs and runs perfectly, with the exit
             # chain simply reporting itself unavailable. That is the one failure
             # nobody would notice before users did.
-            jar tf "$apk" | grep -F "lib/${abi}/libwhiteaestherchain.so"
+            jar tf "$apk" | grep -F "lib/${abi}/libconnecsochain.so"
             jar tf "$apk" | grep -F "lib/${abi}/libgojni.so"
             jar tf "$apk" | grep -qF "assets/psiphon_server_entries.txt"
             # Tor and both of its transports. A transport that did not make it
@@ -194,7 +194,7 @@ jobs:
             jar tf "$apk" | grep -F "lib/${abi}/libtor.so"
             jar tf "$apk" | grep -F "lib/${abi}/liblyrebird.so"
             jar tf "$apk" | grep -F "lib/${abi}/libsnowflake.so"
-            test "$(jar tf "$apk" | grep -c '^lib/.*/libwhiteaestherchain\.so$')" -eq 1
+            test "$(jar tf "$apk" | grep -c '^lib/.*/libconnecsochain\.so$')" -eq 1
             cp "$apk" "release-assets/${base}-${abi}.apk"
           done
 
@@ -208,7 +208,7 @@ jobs:
           # sure which phone they have, and it is assembled separately -- a
           # library that reached the splits and not this one is a carrier that
           # fails only for the users least able to say why.
-          for lib in libwhiteaesther_core libwhiteaestherchain libgojni libtor liblyrebird libsnowflake; do
+          for lib in libconnecso_core libconnecsochain libgojni libtor liblyrebird libsnowflake; do
             test "$(jar tf "$universal" | grep -c "^lib/.*/${lib}\.so$")" -eq 3
           done
           jar tf "$universal" | grep -qF "assets/psiphon_server_entries.txt"
@@ -236,7 +236,7 @@ jobs:
           jarsigner -verify "$aab"
           python3 tools/verify_native_dependencies.py \
             --ndk "${ANDROID_HOME}/ndk/29.0.14206865" "$aab"
-          for lib in libwhiteaesther_core libwhiteaestherchain libgojni libtor liblyrebird libsnowflake; do
+          for lib in libconnecso_core libconnecsochain libgojni libtor liblyrebird libsnowflake; do
             test "$(unzip -l "$aab" | grep -c "base/lib/.*/${lib}\.so$")" -eq 3
           done
           unzip -l "$aab" | grep -qF "psiphon_server_entries.txt"

@@ -766,7 +766,7 @@ fn apply_log_level(level: &str) {
 /// registrations per address -- so a few reinstalls can leave an address refused
 /// outright, which looks exactly like a broken app.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeExportIdentity<
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeExportIdentity<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -791,7 +791,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 /// would leave the device holding an identity Cloudflare does not recognise,
 /// with the working one already gone.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeImportIdentity<
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeImportIdentity<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -823,7 +823,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 /// Pulled rather than pushed: these arrive on the engine's own threads, and a
 /// connect attempt produces hundreds during an endpoint scan.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeDrainLog<
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeDrainLog<
     'local,
 >(
     mut env: JNIEnv<'local>,
@@ -883,7 +883,7 @@ fn error_response(error: impl std::fmt::Display) -> String {
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .thread_name("whiteaesther-core")
+        .thread_name("connecso-core")
         .thread_stack_size(CORE_STACK_BYTES)
         .build()
         .map_err(|error| format!("failed to start native runtime: {error}"))
@@ -909,7 +909,7 @@ fn core_thread<T: Send>(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeVersion(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeVersion(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -924,7 +924,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_validateConfig(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_validateConfig(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -948,7 +948,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_va
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativePrepare(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativePrepare(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -980,7 +980,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
             // the future is what actually ends provisioning and the endpoint
             // search inside it; without this the caller's deadline only stopped
             // it waiting, and the work went on behind whatever came next.
-            let prepared = core_thread("whiteaesther-prepare", || {
+            let prepared = core_thread("connecso-prepare", || {
                 runtime()?.block_on(Box::pin(async {
                     tokio::select! {
                         biased;
@@ -1021,7 +1021,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 /// ends either. Refused while the engine is running, because an engine that is
 /// running has whatever identity it needed.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeProvision(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeProvision(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -1044,7 +1044,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
             let config = BridgeConfig::parse(&raw)?;
             config.apply_environment();
             let embedded = config.embedded(None)?;
-            let devices = core_thread("whiteaesther-provision", || {
+            let devices = core_thread("connecso-provision", || {
                 runtime()?.block_on(Box::pin(async {
                     tokio::select! {
                         biased;
@@ -1066,7 +1066,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeScan(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeScan(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -1090,7 +1090,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
             *SCAN_PROGRESS.lock() = (config.scan_id, aether::scan::ScanProgress::default());
             config.apply_environment();
             let embedded = config.embedded(None)?;
-            let results = core_thread("whiteaesther-scan", || {
+            let results = core_thread("connecso-scan", || {
                 runtime()?.block_on(async {
                     let observer = |progress| SCAN_PROGRESS.lock().1 = progress;
                     let scan = aether::scan_embedded_observed(
@@ -1133,7 +1133,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeTestEndpoint(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeTestEndpoint(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -1152,7 +1152,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
             let config = BridgeConfig::parse(&raw)?;
             config.apply_environment();
             let embedded = config.embedded(None)?;
-            let result = core_thread("whiteaesther-test", || {
+            let result = core_thread("connecso-test", || {
                 runtime()?.block_on(async {
                     tokio::select! {
                         result = Box::pin(aether::test_embedded_peer(&embedded)) =>
@@ -1180,7 +1180,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeScanProgress(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeScanProgress(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jstring {
@@ -1191,7 +1191,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeCancelScan(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeCancelScan(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -1215,7 +1215,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 /// own route. The caller reconnects when this says no, which is what used to
 /// happen every time.
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeMigrate(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeMigrate(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -1227,7 +1227,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeCancelPrepare(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeCancelPrepare(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -1240,7 +1240,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeRun(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeRun(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     config: JString<'_>,
@@ -1268,7 +1268,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
                 env.new_global_ref(listener)
                     .map_err(|error| error.to_string())?,
             );
-            core_thread("whiteaesther-run", || {
+            core_thread("connecso-run", || {
                 let runtime = runtime()?;
                 let stop_rx = run_guard
                     .receiver
@@ -1336,7 +1336,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeStop(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeStop(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jboolean {
@@ -1352,7 +1352,7 @@ pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_na
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_whitedns_whiteaesther_core_NativeAetherBridge_nativeSetSocketProtector(
+pub extern "system" fn Java_com_connecso_aether_core_NativeAetherBridge_nativeSetSocketProtector(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
     protector: JObject<'_>,
@@ -1416,7 +1416,7 @@ mod tests {
             .stack_size(256 << 10)
             .spawn(|| {
                 let caller_id = std::thread::current().id();
-                core_thread("whiteaesther-stack-test", || {
+                core_thread("connecso-stack-test", || {
                     assert_ne!(std::thread::current().id(), caller_id);
                     let config = BridgeConfig::parse(&config(""))?.embedded(None)?;
                     let prepare = Box::pin(aether::prepare_embedded(&config));
@@ -1447,7 +1447,7 @@ mod tests {
             }
         }
         let cleaned = AtomicBool::new(false);
-        let error = core_thread::<()>("whiteaesther-error-test", || {
+        let error = core_thread::<()>("connecso-error-test", || {
             let _guard = Guard(&cleaned);
             Err("cancelled".into())
         })
@@ -1455,7 +1455,7 @@ mod tests {
         assert_eq!(error, "cancelled");
         assert!(cleaned.load(Ordering::SeqCst));
         assert!(
-            core_thread::<()>("whiteaesther-panic-test", || panic!("fixture"))
+            core_thread::<()>("connecso-panic-test", || panic!("fixture"))
                 .unwrap_err()
                 .contains("panicked")
         );

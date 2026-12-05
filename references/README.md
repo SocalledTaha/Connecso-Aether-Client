@@ -1,6 +1,6 @@
 # Desktop references
 
-Copied from `E:\projects\WhiteAesther` without modifying or moving the originals.
+Copied from `E:\projects\Connecso` without modifying or moving the originals.
 
 - `desktop/desktop-ui.png`: approved desktop visual language.
 - `desktop/types.ts`: profile and state schema reference.

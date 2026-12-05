@@ -13,7 +13,7 @@
     </queries>
     <application>
         <activity
-            android:name="com.whitedns.whiteaesther.ui.LeanbackFixtureOneActivity"
+            android:name="com.connecso.aether.ui.LeanbackFixtureOneActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -21,7 +21,7 @@
             </intent-filter>
         </activity>
         <activity
-            android:name="com.whitedns.whiteaesther.ui.LeanbackFixtureTwoActivity"
+            android:name="com.connecso.aether.ui.LeanbackFixtureTwoActivity"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

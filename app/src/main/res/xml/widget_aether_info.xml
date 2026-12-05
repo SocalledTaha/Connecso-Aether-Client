@@ -6,13 +6,15 @@
   which is the only time this widget has anything new to say.
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="110dp"
-    android:minHeight="70dp"
-    android:targetCellWidth="2"
+    android:minWidth="50dp"
+    android:minHeight="50dp"
+    android:minResizeWidth="50dp"
+    android:minResizeHeight="50dp"
+    android:targetCellWidth="1"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
-    android:initialLayout="@layout/widget_aether"
-    android:previewLayout="@layout/widget_aether"
+    android:initialLayout="@layout/widget_aether_small"
+    android:previewLayout="@layout/widget_aether_medium"
     android:description="@string/widget_description"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

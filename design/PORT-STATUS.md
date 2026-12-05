@@ -17,13 +17,13 @@ Endpoint under Routes and Diagnostics, Identity and About under Settings.
   weight. Re-run it if the weights change.
 - **`ui/theme/Type.kt`**, **`ui/theme/Theme.kt`** -- Inter/mono families, the
   `AetherType` styles, and `AetherColors` for both palettes via
-  `LocalAetherColors`. `WhiteAestherTheme(themeMode)` resolves System/Light/Dark.
+  `LocalAetherColors`. `ConnecsoTheme(themeMode)` resolves System/Light/Dark.
 - **`ui/AetherComponents.kt`** -- the icon set (built from the prototype's own
   path data) and every shared surface: cards, rows, segmented control, choice
   cards, option rows, the Advanced disclosure, attention card, buttons.
 - **`ui/ConnectOrb.kt`** -- the four-state control on a Canvas.
 - **`ui/Screens.kt`** -- all seven screens.
-- **`ui/WhiteAestherApp.kt`** -- shell and tab bar.
+- **`ui/ConnecsoApp.kt`** -- shell and tab bar.
 - **`service/EngineLog.kt`** -- bounded in-memory log, written from
   `EngineStatusStore.update`.
 - **`AppSettings` / `SettingsRepository`** -- `themeMode` and `showAdvanced`

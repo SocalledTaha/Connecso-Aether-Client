@@ -1,5 +1,5 @@
 <!-- Hallmark · pre-emit critique: P5 H5 E4 S5 R5 V4 -->
-# WhiteAesther Android design system
+# Connecso Android design system
 
 The native Android interface follows the WhiteDNS 1.6.9 / WhiteVPN family.
 Source reference: https://github.com/WhiteDNS/WhiteDNS-Android/tree/1.6.9

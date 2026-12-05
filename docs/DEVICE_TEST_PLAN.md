@@ -6,7 +6,7 @@ at least one API 26 device and one current target-API device.
 ## Whole-device TUN
 
 1. Grant VPN and notification permission, connect, and confirm Android shows
-   WhiteAesther as the active VPN.
+   Connecso as the active VPN.
 2. Verify IPv4 browsing and DNS resolution with mobile data and Wi-Fi.
 3. Verify IPv6 on a native dual-stack network; repeat on IPv4-only Wi-Fi.
 4. Confirm DNS queries use the tunnel resolvers and no ISP DNS leak appears.

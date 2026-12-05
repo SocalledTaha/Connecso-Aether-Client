@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.WhiteAesther" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.Connecso" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -7,7 +7,7 @@
         <item name="android:windowActionModeOverlay">true</item>
     </style>
     <!-- Draws nothing: the widget's tap handler is on screen for one frame. -->
-    <style name="Theme.WhiteAestherInvisible" parent="@android:style/Theme.Translucent.NoTitleBar">
+    <style name="Theme.ConnecsoInvisible" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
