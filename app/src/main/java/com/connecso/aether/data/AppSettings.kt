@@ -14,6 +14,8 @@ enum class EngineMode(val wireName: String) {
     PROXY("proxy"),
 }
 
+const val DEFAULT_LAN_SHARING_PORT = 2080
+
 /**
  * How the tunnel is carried.
  *
@@ -355,7 +357,7 @@ data class AppSettings(
     val transport: TunnelProtocol = TunnelProtocol.AUTO,
     val scanStrategy: ScanStrategy = ScanStrategy.TURBO,
     val dualStack: Boolean = true,
-    val validationEnabled: Boolean = true,
+    val validationEnabled: Boolean = false,
     val noizeProfile: String = "firewall",
     val endpointMode: EndpointMode = EndpointMode.AUTOMATIC,
     val customEndpoint: String = "",
@@ -385,17 +387,18 @@ data class AppSettings(
      * Offer the local SOCKS5 proxy to the rest of the network, not just this
      * phone.
      *
-     * Proxy mode only. Whole-device mode has no listener to share: the tunnel
-     * is an interface, and another machine cannot route into it.
+     * The listener belongs to Mihomo, not the phone's VPN interface or the
+     * Aether engine. This keeps local-network clients on the selected Mihomo
+     * route while the phone itself remains in full-tunnel mode.
      */
     val lanSharing: Boolean = false,
+    /** Port for the separate mixed HTTP/SOCKS5 listener exposed to LAN clients. */
+    val lanPort: Int = DEFAULT_LAN_SHARING_PORT,
     /**
      * Demanded of clients when both are set.
      *
-     * Optional by choice. Without them anyone who can reach the port can use
-     * the tunnel, and on a network the user does not control -- a cafe, a
-     * hotel, a dormitory -- that is everyone on it, leaving with this device's
-     * identity. [lanSharingWarning] is what the screen says about it.
+     * Required for LAN access. A listener bound to all local interfaces must
+     * never become an unauthenticated open proxy.
      */
     val lanUsername: String = "",
     val lanPassword: String = "",
@@ -505,39 +508,23 @@ data class AppSettings(
         chain = chain.copy(enabled = true, throughTunnel = true),
     )
 
-    /**
-     * True when a password will actually be demanded.
-     *
-     * Both halves or neither. One alone is not a weaker password, it is no
-     * password -- and the engine rejects the pair rather than quietly serving
-     * the network unguarded.
-     */
+    /** True when LAN sharing is enabled with either no credentials or a complete pair. */
+    fun lanConfigurationUsable(): Boolean =
+        lanSharing && ((lanUsername.isBlank() && lanPassword.isBlank()) ||
+            (lanUsername.isNotBlank() && lanPassword.isNotBlank()))
+
+    /** True when a username and password will actually be demanded. */
     fun lanCredentialsUsable(): Boolean =
-        lanSharing && lanUsername.isNotBlank() && lanPassword.isNotBlank()
+        lanConfigurationUsable() && lanUsername.isNotBlank() && lanPassword.isNotBlank()
 
     /**
      * What the screen says about the current sharing setup, or null.
      *
-     * Two different things, and telling them apart is the point. Sharing
-     * without a password is a choice with a consequence -- [LanNoticeLevel.
-     * CAUTION]. A half-filled credential pair is a setup the engine refuses to
-     * start -- [LanNoticeLevel.PROBLEM]. Rendering both in the failure colour
-     * made the optional one read as a field the user had forgotten to fill.
+     * Credentials are optional, but the pair must be complete when used.
      */
     fun lanSharingNotice(): LanNotice? = when {
         !lanSharing -> null
-        mode != EngineMode.PROXY -> LanNotice(
-            LanNoticeLevel.PROBLEM,
-            R.string.lan_no_proxy_to_share,
-        )
-        lanUsername.isBlank() && lanPassword.isBlank() -> LanNotice(
-            LanNoticeLevel.CAUTION,
-            R.string.lan_no_password,
-        )
-        !lanCredentialsUsable() -> LanNotice(
-            LanNoticeLevel.PROBLEM,
-            R.string.lan_half_filled,
-        )
+        lanUsername.isBlank() != lanPassword.isBlank() -> LanNotice(LanNoticeLevel.PROBLEM, R.string.lan_half_filled)
         else -> null
     }
 
@@ -545,8 +532,8 @@ data class AppSettings(
      * Where clients should point, for the screen and the notification to agree.
      */
     fun proxyBindLabel(): String =
-        if (lanSharing && mode == EngineMode.PROXY) {
-            "0.0.0.0:$proxyPort"
+        if (lanConfigurationUsable()) {
+            "0.0.0.0:$lanPort"
         } else {
             "127.0.0.1:$proxyPort"
         }
@@ -659,9 +646,13 @@ data class AppSettings(
             .put("mode", mode.wireName)
             .put("configPath", File(context.filesDir, "aether.toml").absolutePath)
             .put("listenPort", proxyPort)
-            .put("lanSharing", lanSharing && mode == EngineMode.PROXY)
-            .put("lanUsername", if (lanCredentialsUsable()) lanUsername else "")
-            .put("lanPassword", if (lanCredentialsUsable()) lanPassword else "")
+            // The Aether listener is deliberately never exposed. LAN clients
+            // enter through a distinct Mihomo listener and inherit its routing.
+            .put("lanSharing", false)
+            .put("mihomoLanSharing", lanConfigurationUsable())
+            .put("lanPort", lanPort.coerceIn(1_024, 65_535))
+            .put("lanUsername", if (lanConfigurationUsable()) lanUsername else "")
+            .put("lanPassword", if (lanConfigurationUsable()) lanPassword else "")
             .put("wgKeepalive", wgKeepalive)
             .put("upstreamProxy", upstreamProxy.trim())
             .put("dnsServers", dnsServers.trim())

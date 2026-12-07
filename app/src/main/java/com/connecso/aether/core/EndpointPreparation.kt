@@ -7,6 +7,7 @@ import com.connecso.aether.service.LogLevel
 import com.connecso.aether.service.NetworkIdentity
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class EndpointPreparation(val config: String, val engine: PreparedEngine)
 
@@ -45,8 +46,30 @@ class AutomaticEndpointPreparation(
                 endpointMode = EndpointMode.CUSTOM_ONLY,
                 scanStrategy = ScanStrategy.TURBO,
             ))).put("peerFallback", false).toString()
-            val rememberedEngine = withTimeoutOrNull(minOf(REMEMBERED_ENDPOINT_TIMEOUT_MS, remaining)) {
-                prepare(rememberedConfig).getOrNull()
+            val rememberedTimeout = minOf(REMEMBERED_ENDPOINT_TIMEOUT_MS, remaining)
+            val timedOut = AtomicBoolean(false)
+            // prepare() enters blocking native code. A coroutine timeout alone
+            // cannot interrupt that call, so cancel the native preparation at
+            // the remembered-endpoint deadline before the wider scan begins.
+            val parentContext = currentCoroutineContext()
+            val timeoutScope = CoroutineScope(
+                parentContext + SupervisorJob(parentContext[Job]),
+            )
+            val timeoutJob = timeoutScope.launch {
+                delay(rememberedTimeout)
+                timedOut.set(true)
+                NativeAetherBridge.cancelPrepare()
+            }
+            val rememberedEngine = try {
+                withTimeoutOrNull(rememberedTimeout) {
+                    prepare(rememberedConfig).getOrNull()
+                }
+            } finally {
+                timeoutJob.cancel()
+                timeoutScope.cancel()
+            }
+            if (timedOut.get()) {
+                EngineLog.record(LogLevel.INFO, "auto-scanner", "remembered endpoint exceeded ${rememberedTimeout}ms; continuing discovery")
             }
             if (rememberedEngine != null && networkUnchanged()) {
                 return Result.success(EndpointPreparation(rememberedConfig, rememberedEngine))
@@ -71,7 +94,7 @@ class AutomaticEndpointPreparation(
 
     companion object {
         const val CONNECT_RESERVE_MS = 10_000L
-        const val REMEMBERED_ENDPOINT_TIMEOUT_MS = 12_000L
+        const val REMEMBERED_ENDPOINT_TIMEOUT_MS = 4_000L
 
         private fun canTryRemembered(remaining: Long, networkUnchanged: () -> Boolean) = remaining > 1_000L && networkUnchanged()
 

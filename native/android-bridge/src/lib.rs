@@ -223,7 +223,7 @@ struct BridgeConfig {
     transport: String,
     #[serde(default = "default_noize")]
     noize: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     validation_enabled: bool,
     /// Split the TLS ClientHello across several small writes on the HTTP/2
     /// transport. Deep packet inspection that blocks on the SNI generally reads

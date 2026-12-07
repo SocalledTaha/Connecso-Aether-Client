@@ -102,7 +102,7 @@ fn validation_timeout() -> Duration {
         .and_then(|v| v.parse::<u64>().ok())
         .filter(|&v| v > 0)
         .map(|v| v.min(86_400))
-        .unwrap_or(10);
+        .unwrap_or(4);
     Duration::from_secs(secs)
 }
 
@@ -1261,9 +1261,9 @@ mod masque_sni_tests {
     #[test]
     fn the_masque_sni_is_a_domain_name_or_the_default() {
         for (given, sent) in [
-            // None given: www.cloudflare.com.
-            ("", "www.cloudflare.com"),
-            ("  ", "www.cloudflare.com"),
+            // None given: chatgpt.com.
+            ("", "chatgpt.com"),
+            ("  ", "chatgpt.com"),
             // The name the WARP client sends.
             (consts::CONNECT_SNI, consts::CONNECT_SNI),
             (" front.example.test ", "front.example.test"),
@@ -1300,7 +1300,7 @@ mod masque_sni_tests {
     #[tokio::test]
     async fn the_masque_sni_is_that_of_its_variable() {
         let _options = tls::hold_options().await;
-        assert_eq!(masque_sni().ok().as_deref(), Some("www.cloudflare.com"));
+        assert_eq!(masque_sni().ok().as_deref(), Some("chatgpt.com"));
         std::env::set_var("AETHER_MASQUE_SNI", consts::CONNECT_SNI);
         assert_eq!(masque_sni().ok().as_deref(), Some(consts::CONNECT_SNI));
         std::env::set_var("AETHER_MASQUE_SNI", "1.1.1.1");

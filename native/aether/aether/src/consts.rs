@@ -2,7 +2,7 @@ pub const API_URL: &str = "https://api.cloudflareclient.com";
 pub const API_HOST: &str = "api.devices.cloudflare.com";
 pub const API_FALLBACK_HOST: &str = "api.cloudflareclient.com";
 pub const API_FRONT_ADDRESSES: [&str; 2] = ["104.24.4.6", "104.18.0.6"];
-pub const DEFAULT_MASQUE_SNI: &str = "www.cloudflare.com";
+pub const DEFAULT_MASQUE_SNI: &str = "chatgpt.com";
 pub const API_VERSION: &str = "v0a4471";
 
 // Keep the visible TLS name separate from the CONNECT authority. The MASQUE

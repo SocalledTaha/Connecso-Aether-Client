@@ -119,7 +119,7 @@ class SettingsRepository(private val context: Context) {
             torBridges = preferences[TOR_BRIDGES].orEmpty(),
             scanStrategy = enumValueOrDefault(preferences[SCAN], ScanStrategy.TURBO),
             dualStack = preferences[DUAL_STACK] ?: true,
-            validationEnabled = preferences[VALIDATION] ?: true,
+            validationEnabled = preferences[VALIDATION] ?: false,
             noizeProfile = preferences[NOIZE] ?: "firewall",
             endpointMode = endpointMode,
             customEndpoint = preferences[CUSTOM_ENDPOINT].orEmpty(),
@@ -138,6 +138,7 @@ class SettingsRepository(private val context: Context) {
             chain = ChainSettings.decode(preferences[CHAIN]).copy(enabled = true, throughTunnel = true),
             splitTunnel = SplitTunnel.decode(preferences[SPLIT_TUNNEL]),
             lanSharing = preferences[LAN_SHARING] ?: false,
+            lanPort = preferences[LAN_PORT]?.coerceIn(1_024, 65_535) ?: DEFAULT_LAN_SHARING_PORT,
             lanUsername = preferences[LAN_USERNAME].orEmpty(),
             lanPassword = preferences[LAN_PASSWORD].orEmpty(),
             routeBlock = preferences[ROUTE_BLOCK].orEmpty(),
@@ -198,6 +199,7 @@ class SettingsRepository(private val context: Context) {
             preferences[CHAIN] = settings.withRequiredDesktopSettings().chain.encode()
             preferences[SPLIT_TUNNEL] = settings.splitTunnel.encode()
             preferences[LAN_SHARING] = settings.lanSharing
+            preferences[LAN_PORT] = settings.lanPort.coerceIn(1_024, 65_535)
             preferences[LAN_USERNAME] = settings.lanUsername
             preferences[LAN_PASSWORD] = settings.lanPassword
             preferences[ROUTE_BLOCK] = settings.routeBlock
@@ -314,6 +316,7 @@ class SettingsRepository(private val context: Context) {
         val TLS_GROUPS = stringPreferencesKey("tls_groups")
 
         val LAN_SHARING = booleanPreferencesKey("lan_sharing")
+        val LAN_PORT = intPreferencesKey("lan_port")
         // Stored as the user typed them: the engine needs the password itself
         // to answer a client, so a hash here would be a hash it cannot use.
         val LAN_USERNAME = stringPreferencesKey("lan_username")

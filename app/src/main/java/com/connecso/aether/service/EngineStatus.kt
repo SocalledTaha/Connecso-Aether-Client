@@ -70,6 +70,8 @@ data class EngineStatus(
      * sense of time is what people give up on.
      */
     val searchStartedAtMillis: Long? = null,
+    /** The concrete framing that reached CONNECTED, distinct from an Auto preference. */
+    val activeTransport: String? = null,
 )
 
 object EngineStatusStore {

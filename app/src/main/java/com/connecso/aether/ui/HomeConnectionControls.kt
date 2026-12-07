@@ -120,7 +120,12 @@ internal fun HomeMethodMenu(
                     }
                 }
                 Divider()
-                CardHead(stringResource(R.string.protocol), stringResource(R.string.tried_first_on_every_connect_the_profile))
+                CardHead(stringResource(R.string.carrier), stringResource(R.string.settings_connection_methods_summary))
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    MethodChoices(settings, onSettingsChange)
+                }
+                Divider()
+                CardHead(stringResource(R.string.routes_transports_title), stringResource(R.string.tried_first_on_every_connect_the_profile))
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     TunnelProtocol.entries.forEach { transport ->
                         OptionRow(
@@ -171,6 +176,12 @@ internal fun HomeMethodMenu(
                         label = { if (it) stringResource(R.string.ipv4_ipv6) else stringResource(R.string.ipv4_only) },
                         onSelect = { onSettingsChange(settings.copy(dualStack = it)) },
                     )
+                }
+                Divider()
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    MasqueSniControl(settings.tlsOptions.masqueSni, "home-method-masque-sni") { value ->
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(masqueSni = value)))
+                    }
                 }
             }
             DropdownMenuItem(

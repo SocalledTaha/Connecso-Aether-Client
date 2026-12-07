@@ -1,6 +1,15 @@
 package com.connecso.aether.core
 
 import com.connecso.aether.data.ChainSettings
+import com.connecso.aether.data.DEFAULT_LAN_SHARING_PORT
+import org.json.JSONObject
+
+/** A separate inbound for devices on the phone's local network. */
+data class LanSharingConfig(
+    val port: Int,
+    val username: String,
+    val password: String,
+)
 
 /**
  * Renders the mihomo configuration for the exit chain.
@@ -23,6 +32,12 @@ object ChainConfig {
 
     /** Local-only SOCKS sidecar for measuring the actual selected exit route. */
     const val HOT_PING_PORT = 18190
+
+    /** Loopback proxy used to load destination providers without replacing Aether's VPN route. */
+    const val DESTINATIONS_PROXY_PORT = 2081
+
+    /** Dedicated port, separate from the phone-only proxy and hot-ping ports. */
+    const val LAN_SHARING_PORT = DEFAULT_LAN_SHARING_PORT
 
     /**
      * The interface addresses mihomo is told it owns.
@@ -62,6 +77,7 @@ object ChainConfig {
         settings: ChainSettings,
         socksPort: Int?,
         proxyName: String = TUNNEL_PROXY,
+        lanSharing: LanSharingConfig? = null,
     ): String = buildString {
         // No external-controller. The desktop needs one because mihomo is a
         // separate process there; in-process we drive it through the action
@@ -79,6 +95,7 @@ object ChainConfig {
         append("mixed-port: $HOT_PING_PORT\n")
         append("allow-lan: false\n")
         append("bind-address: 127.0.0.1\n")
+        appendLanListener(lanSharing)
 
         appendDns(socksPort, proxyName)
 
@@ -120,7 +137,12 @@ object ChainConfig {
      * This keeps destination subscriptions usable without taking Android's
      * VPN interface.
      */
-    fun renderProxy(settings: ChainSettings, socksPort: Int?, listenPort: Int): String = buildString {
+    fun renderProxy(
+        settings: ChainSettings,
+        socksPort: Int?,
+        listenPort: Int,
+        lanSharing: LanSharingConfig? = null,
+    ): String = buildString {
         append("mode: rule\n")
         append("log-level: info\n")
         append("ipv6: true\n")
@@ -129,6 +151,7 @@ object ChainConfig {
         append("socks-port: $HOT_PING_PORT\n")
         append("allow-lan: false\n")
         append("bind-address: 127.0.0.1\n")
+        appendLanListener(lanSharing)
         append("tcp-concurrent: true\n")
         appendDns(socksPort)
 
@@ -174,12 +197,20 @@ object ChainConfig {
      *   swallows every datagram -- DNS and QUIC failing silently while TCP
      *   works, which is the hardest shape of broken to recognise.
      */
-    fun renderCarrier(settings: ChainSettings, socksPort: Int, udp: Boolean = true): String =
+    fun renderCarrier(
+        settings: ChainSettings,
+        socksPort: Int,
+        udp: Boolean = true,
+        lanSharing: LanSharingConfig? = null,
+    ): String =
         buildString {
             append("mode: rule\n")
             append("log-level: info\n")
             append("ipv6: true\n")
             append("find-process-mode: off\n")
+            append("allow-lan: false\n")
+            append("bind-address: 127.0.0.1\n")
+            appendLanListener(lanSharing)
 
             appendDns(socksPort, CARRIER_PROXY)
 
@@ -198,6 +229,31 @@ object ChainConfig {
 
             appendCarrierRules(settings, udp)
         }
+
+    /**
+     * A standalone mixed HTTP/SOCKS inbound for LAN devices. It follows the
+     * same Mihomo rules and selected exit as traffic arriving through TUN.
+     * Global proxy listeners stay loopback-only; this one is explicit and
+     * password-protected so enabling it cannot create an open proxy.
+     */
+    private fun StringBuilder.appendLanListener(config: LanSharingConfig?) {
+        if (config == null) return
+        require(config.port in 1_024..65_535) { "LAN sharing port must be between 1024 and 65535" }
+        require(config.username.isBlank() == config.password.isBlank()) {
+            "LAN sharing credentials must both be blank or both be set"
+        }
+        append("listeners:\n")
+        append("  - name: connecso-lan-sharing\n")
+        append("    type: mixed\n")
+        append("    listen: 0.0.0.0\n")
+        append("    port: ${config.port}\n")
+        append("    udp: true\n")
+        if (config.username.isNotBlank()) {
+            append("    users:\n")
+            append("      - username: ${JSONObject.quote(config.username)}\n")
+            append("        password: ${JSONObject.quote(config.password)}\n")
+        }
+    }
 
     /**
      * The rules for a carrier: the ordinary ones, plus what it cannot do.

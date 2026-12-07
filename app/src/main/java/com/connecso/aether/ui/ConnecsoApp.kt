@@ -128,9 +128,13 @@ private enum class Destination(val tab: Tab?) {
     TRAFFIC(Tab.TRAFFIC),
     SPLIT_TUNNEL(Tab.TRAFFIC),
     SETTINGS(null),
+    CONNECTION_METHODS(null),
+    LAN_SHARING(null),
+    SUBSCRIPTIONS(null),
     DIAGNOSTICS(Tab.LOGS),
     IDENTITY(null),
     ABOUT(null),
+    LICENSES(null),
 }
 
 @Composable
@@ -203,7 +207,7 @@ fun ConnecsoApp(
     ) { mutableStateOf(listOf(Destination.HOME)) }
     val destination = navigation.last()
     val activeTab = when (destination) {
-        Destination.SETTINGS -> Tab.SETTINGS
+        Destination.SETTINGS, Destination.CONNECTION_METHODS, Destination.LAN_SHARING, Destination.SUBSCRIPTIONS, Destination.LICENSES -> Tab.SETTINGS
         Destination.DESTINATIONS -> Tab.DESTINATIONS
         else -> destination.tab
     }
@@ -337,6 +341,7 @@ fun ConnecsoApp(
                         onSettingsChange = onSettingsChange,
                         onGoToEndpoint = { openDetail(Destination.ENDPOINT, endpointFocus) },
                         onGoToRoutingRules = { openDetail(Destination.ROUTING_RULES, rulesFocus) },
+                        onGoToTraffic = { openDetail(Destination.TRAFFIC) },
                         onFetchBridges = onFetchBridges,
                         bridgesFetching = bridgesFetching,
                         bridgesMessage = bridgesMessage,
@@ -379,11 +384,41 @@ fun ConnecsoApp(
                         onAddWidget = onAddWidget,
                         onGoToDiagnostics = { openDetail(Destination.DIAGNOSTICS, diagnosticsFocus) },
                         onGoToAbout = { openDetail(Destination.ABOUT, aboutFocus) },
+                        onGoToLicenses = { openDetail(Destination.LICENSES) },
                         onGoToIdentity = { openDetail(Destination.IDENTITY, identityFocus) },
+                        onGoToLanSharing = { openDetail(Destination.LAN_SHARING) },
+                        onGoToSubscriptions = { openDetail(Destination.SUBSCRIPTIONS) },
+                        onGoToRoutingRules = { openDetail(Destination.ROUTING_RULES) },
+                        onGoToRoutes = { openDetail(Destination.ROUTES) },
+                        onGoToEndpoint = { openDetail(Destination.ENDPOINT) },
+                        onGoToTraffic = { openDetail(Destination.TRAFFIC) },
+                        onGoToConnectionMethods = { openDetail(Destination.CONNECTION_METHODS) },
                         isTelevision = isTelevision,
                         identityModifier = Modifier.focusRequester(identityFocus),
                         diagnosticsModifier = Modifier.focusRequester(diagnosticsFocus),
                         aboutModifier = Modifier.focusRequester(aboutFocus),
+                        onBack = ::goBack,
+                    )
+                    Destination.CONNECTION_METHODS -> ConnectionMethodsScreen(
+                        settings = settings,
+                        onSettingsChange = onSettingsChange,
+                        onBack = ::goBack,
+                    )
+                    Destination.LAN_SHARING -> LanSharingScreen(
+                        settings = settings,
+                        engineStatus = engineStatus,
+                        onSettingsChange = onSettingsChange,
+                        onBack = ::goBack,
+                    )
+                    Destination.SUBSCRIPTIONS -> SubscriptionsScreen(
+                        settings = settings,
+                        connected = engineStatus.stage == EngineStage.CONNECTED,
+                        usage = subscriptionUsage,
+                        onSettingsChange = onSettingsChange,
+                        onRefresh = {
+                            onRefreshSubscriptionUsage()
+                            if (engineStatus.stage == EngineStage.CONNECTED) onRefreshChainNodes()
+                        },
                         onBack = ::goBack,
                     )
                     Destination.DIAGNOSTICS -> DiagnosticsScreen(settings, engineStatus, nativeVersion, logEntries, if (navigation.size > 1) ({ goBack() }) else null, onShareReport, onCopyReport, onClearLog)
@@ -399,6 +434,7 @@ fun ConnecsoApp(
                         onOpenUpdate,
                         ::goBack,
                     )
+                    Destination.LICENSES -> LicensesScreen(::goBack)
                 }
             }
         }

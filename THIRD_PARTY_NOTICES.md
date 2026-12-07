@@ -1,8 +1,8 @@
 # Third-party notices
 
-Connecso Aether Client is distributed under [AGPL-3.0](LICENSE) and is derived
-from an earlier Connecso mobile client iteration, also licensed under AGPL-3.0. Upstream attribution and
-third-party notices are retained below. It embeds components under AGPL-3.0
+The Connecso application and its embedded Aether connection engine are distributed
+under [AGPL-3.0](LICENSE). The engine is a technical component, not a separate
+application. Upstream attribution and third-party notices are retained below. It embeds components under AGPL-3.0
 and GPL-3.0; both are listed below with where to get their source.
 
 AGPL-3.0 section 13 expressly permits combining an AGPL-3.0 work with a work
@@ -119,7 +119,7 @@ Maven Central and neither is modified.
 tor is BSD-3-Clause and both wrappers are BSD-3-Clause. Shipped inside the APK
 as `libtor.so`.
 
-## lyrebird and snowflake — BSD-3-Clause
+## Optional Tor pluggable transports: lyrebird and snowflake — BSD-3-Clause
 
 Tor's pluggable transports, built from source at the revisions pinned in
 `native/tor/setup.ps1`:
@@ -129,11 +129,13 @@ Tor's pluggable transports, built from source at the revisions pinned in
 - [snowflake](https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/snowflake)
   `v2.14.1`
 
-Both are BSD-3-Clause and neither is modified. They are ordinary Go programs,
-cross-compiled for Android and shipped in the APK as `liblyrebird.so` and
+Both are BSD-3-Clause and neither is modified. They are optional ordinary Go
+programs that can be cross-compiled for Android as `liblyrebird.so` and
 `libsnowflake.so` — executables named like libraries because that is the only
-form Android extracts and leaves executable. Neither is committed; both are
-fetched and built by `native/tor/setup.ps1` and `native/tor/build.ps1`.
+form Android extracts and leaves executable. They are not included in the
+0.1.7 offline build; Tor's regular carrier remains available. The sources are
+not committed and are fetched and built only when needed by
+`native/tor/setup.ps1` and `native/tor/build.ps1`.
 
 ## mihomo, and this combination
 

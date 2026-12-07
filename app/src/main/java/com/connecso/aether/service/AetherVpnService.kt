@@ -19,6 +19,7 @@ import com.connecso.aether.R
 import com.connecso.aether.core.AppLocale
 import com.connecso.aether.MainActivity
 import com.connecso.aether.core.ChainConfig
+import com.connecso.aether.core.LanSharingConfig
 import com.connecso.aether.core.ChainController
 import com.connecso.aether.core.NativeAetherBridge
 import com.connecso.aether.core.NativeEngineListener
@@ -488,6 +489,16 @@ class AetherVpnService : VpnService() {
         when (intent?.action) {
             ACTION_STOP -> stopFromUser()
             ACTION_PING -> pingNotificationNow()
+            ACTION_UPDATE_LAN -> {
+                val config = intent.getStringExtra(EXTRA_CONFIG)
+                if (config != null) {
+                    serviceScope.launch {
+                        commandMutex.withLock {
+                            updateLanListener(config)
+                        }
+                    }
+                }
+            }
             ACTION_NOTIFICATION_ROUTE -> {
                 notificationCountry = notificationRouteLabel(
                     intent.getStringExtra(EXTRA_NOTIFICATION_ROUTE).orEmpty(),
@@ -707,10 +718,14 @@ class AetherVpnService : VpnService() {
             }
         }.getOrDefault(EngineMode.TUN)
 
-        val requestedChain = ChainSettings.decode(chainJson).copy(throughTunnel = true)
-        // The desktop keeps the WARP route on even before an exit node exists.
-        // In that case the direct Aether/WARP route carries traffic; mihomo is
-        // only started once an optional destination node has been configured.
+        val requestedChainBase = ChainSettings.decode(chainJson)
+        val requestedChain = requestedChainBase.copy(
+            // LAN sharing is a listener beside the main session, not a reason
+            // to route the phone's VPN through Mihomo. Only a configured exit
+            // chain may take ownership of the main tunnel.
+            enabled = requestedChainBase.hasNodes,
+            throughTunnel = true,
+        )
         val chainSettings = requestedChain.copy(enabled = requestedChain.hasNodes)
         val splitTunnel = SplitTunnel.decode(splitJson)
         val requested = JSONObject(requestedConfig)
@@ -921,7 +936,16 @@ class AetherVpnService : VpnService() {
             if (useChain) {
                 tunnelUp.complete(Unit)
             } else {
-                reportConnected(mode, peer, connectedMessage(mode, engineConfig))
+                reportConnected(
+                    mode, peer, connectedMessage(mode, engineConfig),
+                    activeTransport = transportOf(engineConfig).takeIf { it != "auto" },
+                )
+                // Bring up LAN sharing only after Xray is live. It is a
+                // proxy-only Mihomo listener over Xray's local SOCKS port and
+                // must not be inserted into the phone's VPN/TUN path.
+                if (sessionGeneration == generation && lanSharingConfig(requestedConfig) != null) {
+                    serviceScope.launch(Dispatchers.IO) { updateLanListener(requestedConfig) }
+                }
             }
         }
 
@@ -1368,6 +1392,7 @@ class AetherVpnService : VpnService() {
                     // one whose answer this is.
                     udp = hops.last().carriesUdp,
                     tun = handoff,
+                    lanSharing = lanSharingConfig(configJson),
                 )
             }
             if (failure != null) {
@@ -1836,6 +1861,7 @@ class AetherVpnService : VpnService() {
                     socksPort = winner.port,
                     udp = carrier.carriesUdp,
                     tun = handoff,
+                    lanSharing = lanSharingConfig(configJson),
                 )
             }
             if (failure != null) {
@@ -2341,12 +2367,14 @@ class AetherVpnService : VpnService() {
                     settings = chainSettings,
                     socksPort = if (engine != null) socksPort else null,
                     listenPort = exposedProxyPort,
+                    lanSharing = lanSharingConfig(configJson),
                 )
             } else {
                 chain.start(
                     settings = chainSettings,
                     socksPort = if (engine != null) socksPort else null,
                     tun = requireNotNull(handoff),
+                    lanSharing = lanSharingConfig(configJson),
                 )
             }
         }
@@ -2447,6 +2475,7 @@ class AetherVpnService : VpnService() {
         peer: String?,
         message: String,
         carrierSocksPort: Int? = null,
+        activeTransport: String? = null,
     ) {
         // Automatic names what it chose. The user never picked it, so
         // "connected" alone would leave them no way to know which route is
@@ -2495,6 +2524,7 @@ class AetherVpnService : VpnService() {
                 connectedAtMillis = System.currentTimeMillis(),
                 carrierSocksPort = carrierSocksPort,
                 path = pathStatus(),
+                activeTransport = activeTransport,
             ),
         )
         updateNotification(mode, said)
@@ -3032,6 +3062,47 @@ class AetherVpnService : VpnService() {
             runCatching { JSONObject(configJson).optString("dnsServers") }.getOrDefault("")
         )
 
+    /** LAN-sharing credentials are handed to Mihomo only, never to Aether. */
+    private fun lanSharingConfig(configJson: String): LanSharingConfig? = runCatching {
+        val json = JSONObject(configJson)
+        if (!json.optBoolean("mihomoLanSharing")) return null
+        val username = json.optString("lanUsername")
+        val password = json.optString("lanPassword")
+        if (username.isBlank() != password.isBlank()) return null
+        LanSharingConfig(
+            port = json.optInt("lanPort", ChainConfig.LAN_SHARING_PORT),
+            username = username,
+            password = password,
+        )
+    }.getOrNull()
+
+    /** Change Mihomo's LAN listener in place; do not replace the Android VPN session. */
+    private fun updateLanListener(configJson: String) {
+        if (EngineStatusStore.status.value.stage != EngineStage.CONNECTED) return
+        val requested = lanSharingConfig(configJson)
+        val routeSettings = ChainSettings.decode(chainJson)
+        val failure = if (ChainController.applied != null) {
+            chain.reconfigure(routeSettings, requested)
+        } else if (requested != null) {
+            // In the direct Aether path, Mihomo is used as a proxy-only front
+            // end. It reads the already-running Xray SOCKS listener and does
+            // not take or replace the VPN interface.
+            val upstream = runCatching { JSONObject(configJson).optInt("listenPort", DEFAULT_SOCKS_PORT) }
+                .getOrDefault(DEFAULT_SOCKS_PORT)
+            chain.startProxy(
+                settings = ChainSettings(enabled = false),
+                socksPort = upstream,
+                listenPort = DEFAULT_LAN_PROXY_ONLY_PORT,
+                lanSharing = requested,
+            )
+        } else null
+        if (failure != null) {
+            EngineLog.record(LogLevel.ERROR, "lan", failure)
+        } else {
+            EngineLog.record(LogLevel.INFO, "lan", if (requested == null) "LAN listener disabled" else "LAN listener updated in place")
+        }
+    }
+
     private fun transportOf(configJson: String): String =
         runCatching { JSONObject(configJson).optString("transport", "h3") }.getOrDefault("h3")
 
@@ -3369,7 +3440,7 @@ class AetherVpnService : VpnService() {
             // The notification is where a user checks what to point a client
             // at. Saying loopback while the listener is on the network sends
             // them to an address that refuses them.
-            if (config?.optBoolean("lanSharing") == true) {
+            if (config?.optBoolean("mihomoLanSharing") == true) {
                 sayNow(R.string.notify_socks_shared, port)
             } else {
                 sayNow(R.string.notify_socks_local, port)
@@ -3426,6 +3497,7 @@ class AetherVpnService : VpnService() {
         private const val ACTION_START = "com.connecso.aether.START"
         private const val ACTION_STOP = "com.connecso.aether.STOP"
         private const val ACTION_PING = "com.connecso.aether.NOTIFICATION_PING"
+        private const val ACTION_UPDATE_LAN = "com.connecso.aether.UPDATE_LAN"
         private const val ACTION_NOTIFICATION_ROUTE = "com.connecso.aether.NOTIFICATION_ROUTE"
         private const val EXTRA_NOTIFICATION_ROUTE = "notification_route"
 
@@ -3450,6 +3522,7 @@ class AetherVpnService : VpnService() {
             }
         }
         private const val EXTRA_CONFIG = "config"
+        private const val DEFAULT_LAN_PROXY_ONLY_PORT = 2081
         private const val EXTRA_CHAIN = "chain"
         private const val EXTRA_SPLIT = "split"
         private const val EXTRA_KILL_SWITCH = "killSwitch"
@@ -3641,6 +3714,14 @@ class AetherVpnService : VpnService() {
 
         fun pingIntent(context: Context): Intent = Intent(context, AetherVpnService::class.java)
             .setAction(ACTION_PING)
+
+        fun updateLanSharing(context: Context, configJson: String) {
+            context.startService(
+                Intent(context, AetherVpnService::class.java)
+                    .setAction(ACTION_UPDATE_LAN)
+                    .putExtra(EXTRA_CONFIG, configJson),
+            )
+        }
 
         fun stop(context: Context) {
             context.startService(stopIntent(context))

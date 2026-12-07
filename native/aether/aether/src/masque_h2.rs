@@ -111,7 +111,7 @@ fn validation_timeout() -> Duration {
         .and_then(|v| v.parse::<u64>().ok())
         .filter(|&v| v > 0)
         .map(|v| v.min(86_400))
-        .unwrap_or(10);
+        .unwrap_or(4);
     Duration::from_secs(secs)
 }
 

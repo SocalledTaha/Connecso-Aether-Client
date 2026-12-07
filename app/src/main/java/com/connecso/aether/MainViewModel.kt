@@ -720,15 +720,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val requiredSettings = settings.withRequiredDesktopSettings()
             val previous = repository.settings.first()
             repository.save(requiredSettings)
-            if (requiredSettings.chain.fingerprint() != previous.chain.fingerprint() &&
-                EngineStatusStore.status.value.stage == EngineStage.CONNECTED
-            ) {
+            val lanChanged = requiredSettings.lanSharing != previous.lanSharing ||
+                requiredSettings.lanPort != previous.lanPort ||
+                requiredSettings.lanUsername != previous.lanUsername ||
+                requiredSettings.lanPassword != previous.lanPassword
+            if (lanChanged && EngineStatusStore.status.value.stage == EngineStage.CONNECTED) {
+                val context = getApplication<Application>()
+                AetherVpnService.updateLanSharing(context, requiredSettings.toNativeJson(context))
+            }
+            val connected = EngineStatusStore.status.value.stage == EngineStage.CONNECTED
+            val destinationSourcesChanged = requiredSettings.chain.nodeSourceFingerprint() !=
+                previous.chain.nodeSourceFingerprint()
+            if (requiredSettings.chain.fingerprint() != previous.chain.fingerprint() && connected) {
                 val liveChainWasConfigured = chain.isRunningConfigCurrent(previous.chainForService())
-                val failure = if (liveChainWasConfigured) {
-                    withContext(Dispatchers.IO) { chain.reconfigure(requiredSettings.chainForService()) }
-                } else if (requiredSettings.chain.hasNodes) {
-                    say(R.string.exit_chain_changes_apply_after_reconnect)
+                val share = if (requiredSettings.lanConfigurationUsable()) {
+                    com.connecso.aether.core.LanSharingConfig(
+                        requiredSettings.lanPort,
+                        requiredSettings.lanUsername,
+                        requiredSettings.lanPassword,
+                    )
                 } else null
+                val failure = when {
+                    destinationSourcesChanged && requiredSettings.chain.hasNodes ->
+                        withContext(Dispatchers.IO) {
+                            chain.refreshDestinationsPreservingRoute(
+                                requiredSettings.chainForService(),
+                                requiredSettings.proxyPort,
+                                share,
+                            )
+                        }
+                    liveChainWasConfigured -> withContext(Dispatchers.IO) {
+                        chain.reconfigure(requiredSettings.chainForService(), share)
+                    }
+                    requiredSettings.chain.hasNodes -> say(R.string.exit_chain_changes_apply_after_reconnect)
+                    else -> null
+                }
                 if (failure != null) {
                     mutableChainState.value = mutableChainState.value.copy(
                         available = chain.isAvailable,

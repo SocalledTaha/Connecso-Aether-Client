@@ -43,11 +43,18 @@ class ChainController(private val context: Context) {
      *   happens inside this call travels through it.
      * @return null on success, or why it failed.
      */
-    internal fun start(settings: ChainSettings, socksPort: Int?, tun: TunnelHandoff): String? = tun.use {
+    internal fun start(
+        settings: ChainSettings,
+        socksPort: Int?,
+        tun: TunnelHandoff,
+        lanSharing: LanSharingConfig? = null,
+    ): String? = tun.use {
         if (!isAvailable) return "The exit chain is not available in this build"
         settings.startupError(hasUpstream = socksPort != null)?.let { return it }
 
         return runCatching {
+            proxyOnly = false
+            activeLanSharing = lanSharing
             prepareHome(settings, socksPort)
 
             initialise()?.let { return it }
@@ -55,7 +62,10 @@ class ChainController(private val context: Context) {
             // while on a slow tunnel. It answers with an empty string when the
             // config was accepted and the reason when it was not.
             applyConfig()?.let { return it }
-            activeProxyName = ChainConfig.TUNNEL_PROXY
+            // Aether is the safe carrier fallback only when this chain was
+            // actually given its SOCKS listener. A direct exit chain has no
+            // such proxy in its configuration.
+            activeProxyName = ChainConfig.TUNNEL_PROXY.takeIf { socksPort != null }
             selectNode(settings.node, settings.favoriteCountries)
             startLogging()
 
@@ -76,13 +86,23 @@ class ChainController(private val context: Context) {
     }
 
     /** Start the selected subscription as a local proxy, without a TUN. */
-    internal fun startProxy(settings: ChainSettings, socksPort: Int?, listenPort: Int): String? {
+    internal fun startProxy(
+        settings: ChainSettings,
+        socksPort: Int?,
+        listenPort: Int,
+        lanSharing: LanSharingConfig? = null,
+    ): String? {
         if (!isAvailable) return "The exit chain is not available in this build"
         settings.startupError(hasUpstream = socksPort != null)?.let { return it }
         return runCatching {
+            proxyOnly = true
+            proxyOnlyListenPort = listenPort
+            activeLanSharing = lanSharing
             home.mkdirs()
             File(home, "providers").mkdirs()
-            File(home, "config.yaml").writeText(ChainConfig.renderProxy(settings, socksPort, listenPort))
+            File(home, "config.yaml").writeText(
+                ChainConfig.renderProxy(settings, socksPort, listenPort, lanSharing),
+            )
             val wanted = settings.sources.filter { it.enabled && it.url.isNotBlank() }
                 .map { "${ChainConfig.providerKey(it.url)}.yaml" }.toSet() + "manual.txt"
             File(home, "providers").listFiles()?.forEach { if (it.name !in wanted) it.delete() }
@@ -121,11 +141,14 @@ class ChainController(private val context: Context) {
         socksPort: Int,
         udp: Boolean,
         tun: TunnelHandoff,
+        lanSharing: LanSharingConfig? = null,
     ): String? = tun.use {
         if (!isAvailable) return "This build cannot route a carrier: the chain library is missing"
         settings.startupError(hasUpstream = true)?.let { return it }
 
         return runCatching {
+            proxyOnly = false
+            activeLanSharing = lanSharing
             if (settings.enabled) {
                 // The exit chain, dialled through the carrier instead of through
                 // the engine. Same arrangement the engine path uses -- mihomo
@@ -140,7 +163,7 @@ class ChainController(private val context: Context) {
             } else {
                 home.mkdirs()
                 File(home, "config.yaml").writeText(
-                    ChainConfig.renderCarrier(settings, socksPort, udp),
+                    ChainConfig.renderCarrier(settings, socksPort, udp, lanSharing),
                 )
             }
 
@@ -183,11 +206,20 @@ class ChainController(private val context: Context) {
         applied != null && applied == settings.fingerprint()
 
     /** Rebuild the live second-hop configuration without restarting the VPN. */
-    fun reconfigure(settings: ChainSettings): String? {
+    fun reconfigure(settings: ChainSettings, lanSharing: LanSharingConfig? = activeLanSharing): String? {
         if (!isAvailable) return "The exit chain is not available in this build"
         if (applied == null) return null
         return runCatching {
-            prepareHome(settings, activeSocksPort, activeProxyName ?: ChainConfig.TUNNEL_PROXY)
+            activeLanSharing = lanSharing
+            if (proxyOnly) {
+                home.mkdirs()
+                File(home, "providers").mkdirs()
+                File(home, "config.yaml").writeText(
+                    ChainConfig.renderProxy(settings, activeSocksPort, proxyOnlyListenPort, lanSharing),
+                )
+            } else {
+                prepareHome(settings, activeSocksPort, activeProxyName ?: ChainConfig.TUNNEL_PROXY)
+            }
             val failure = applyConfig()
             if (failure != null) return failure
             selectNode(settings.node, settings.favoriteCountries)
@@ -196,10 +228,39 @@ class ChainController(private val context: Context) {
         }.getOrElse { it.message ?: "The live exit chain could not be updated" }
     }
 
+    /**
+     * Load a changed destination list while Aether is connected, without
+     * replacing the active VPN route. When Mihomo already owns the chain, keep
+     * its current selection; otherwise start only its local proxy front end,
+     * fed by Aether's existing SOCKS listener, and leave the VPN interface
+     * untouched.
+     */
+    fun refreshDestinationsPreservingRoute(
+        settings: ChainSettings,
+        socksPort: Int,
+        lanSharing: LanSharingConfig? = activeLanSharing,
+    ): String? {
+        if (!isAvailable) return "The exit chain is not available in this build"
+        val selected = if (applied != null) nodes().selected else null
+        val updated = settings.copy(node = selected ?: "DIRECT")
+        return if (applied != null) {
+            reconfigure(updated, lanSharing)
+        } else {
+            startProxy(
+                settings = updated,
+                socksPort = socksPort,
+                listenPort = ChainConfig.DESTINATIONS_PROXY_PORT,
+                lanSharing = lanSharing,
+            )
+        }
+    }
+
     fun stop() {
         applied = null
         activeProxyName = null
         activeSocksPort = null
+        activeLanSharing = null
+        proxyOnly = false
         if (!isAvailable) return
         // Drained first: the lines explaining why a session ended are written
         // during teardown, and shutdown discards anything still buffered.
@@ -476,7 +537,9 @@ class ChainController(private val context: Context) {
         home.mkdirs()
         val providers = File(home, "providers")
         providers.mkdirs()
-        File(home, "config.yaml").writeText(ChainConfig.render(settings, socksPort, proxyName))
+        File(home, "config.yaml").writeText(
+            ChainConfig.render(settings, socksPort, proxyName, activeLanSharing),
+        )
 
         // Cached node lists for subscriptions the user has since removed. They
         // are not merely clutter: mihomo keys its own state by provider name, so
@@ -546,8 +609,28 @@ class ChainController(private val context: Context) {
             }
             else -> node?.takeIf { it.isNotBlank() } ?: "DIRECT"
         }
-        select(requested)?.let {
-            EngineLog.record(LogLevel.WARN, "chain", "could not select $requested: $it")
+        val failure = select(requested) ?: return
+        EngineLog.record(LogLevel.WARN, "chain", "could not select $requested: $failure")
+
+        // Destination state belongs to the second engine. A stale/renamed
+        // subscription node must not pull down, retry, or change the Aether
+        // carrier that is already up underneath it. When that carrier exists,
+        // explicitly keep traffic on it if the requested exit is unavailable.
+        val carrier = activeProxyName ?: return
+        if (requested.equals("DIRECT", ignoreCase = true) || requested == carrier) return
+        val fallbackFailure = select("DIRECT")
+        if (fallbackFailure == null) {
+            EngineLog.record(
+                LogLevel.WARN,
+                "chain",
+                "destination $requested unavailable; keeping the active carrier route",
+            )
+        } else {
+            EngineLog.record(
+                LogLevel.ERROR,
+                "chain",
+                "destination $requested and carrier fallback $carrier could not be selected: $fallbackFailure",
+            )
         }
     }
 
@@ -587,6 +670,12 @@ class ChainController(private val context: Context) {
     internal companion object {
         const val DELAY_TEST_TIMEOUT_MS = 5_000L
         const val DESTINATION_PING_URL = "https://www.google.com/generate_204"
+
+        // The UI and VPN service hold separate controllers for one native
+        // Mihomo instance, so its live mode belongs beside the shared runtime.
+        @Volatile private var activeLanSharing: LanSharingConfig? = null
+        @Volatile private var proxyOnly = false
+        @Volatile private var proxyOnlyListenPort = ChainConfig.HOT_PING_PORT
 
         /**
          * What the running engine was configured from.

@@ -188,6 +188,9 @@ jobs:
             jar tf "$apk" | grep -F "lib/${abi}/libconnecsochain.so"
             jar tf "$apk" | grep -F "lib/${abi}/libgojni.so"
             jar tf "$apk" | grep -qF "assets/psiphon_server_entries.txt"
+            for legal in Connecso-AGPL-3.0.txt Aether-LICENSE.txt GPL-3.0.txt OFL-1.1-Vazirmatn.txt THIRD_PARTY_NOTICES.md SOURCE_CODE.md Aether-TRADEMARK.md; do
+              jar tf "$apk" | grep -qF "assets/legal/$legal"
+            done
             # Tor and both of its transports. A transport that did not make it
             # into the APK is a bridge mode that fails on a phone which has
             # already installed the build.
@@ -242,7 +245,12 @@ jobs:
           unzip -l "$aab" | grep -qF "psiphon_server_entries.txt"
           cp "$aab" "release-assets/${base}-bundle.aab"
 
-          cd release-assets && sha256sum ./*.apk ./*.aab > SHA256SUMS
+          # Provide the preferred source form for this exact binary revision,
+          # rather than relying on an upstream link or the moving default branch.
+          git archive --format=zip --prefix="Connecso-Android-${{ steps.version.outputs.name }}/" \
+            "${GITHUB_SHA}" -o "release-assets/${base}-source.zip"
+
+          cd release-assets && sha256sum ./*.apk ./*.aab ./*-source.zip > SHA256SUMS
 
       - name: Publish the release
         shell: bash

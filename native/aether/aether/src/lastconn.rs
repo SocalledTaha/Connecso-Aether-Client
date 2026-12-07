@@ -136,6 +136,52 @@ pub fn save(path: &str, peer: &str, proof: &Proof) {
     }
 }
 
+/// Forget only the endpoint and transport proof that failed to carry traffic.
+///
+/// A control-plane handshake can succeed while the edge drops the data plane.
+/// Leaving that endpoint at the head of the cache makes every reconnect spend
+/// another full validation timeout on the same dead route.
+pub fn forget(path: &str, peer: &str, proof: &Proof) {
+    let Some(previous) = load(path) else { return };
+    let entries = std::iter::once(RecentPeer {
+        peer: previous.peer,
+        proof: previous.proof,
+    })
+    .chain(previous.recent)
+    .filter(|entry| !(entry.peer == peer && entry.proof == *proof))
+    .collect::<Vec<_>>();
+    let mut unique = Vec::new();
+    for entry in entries {
+        if !unique
+            .iter()
+            .any(|kept: &RecentPeer| kept.peer == entry.peer && kept.proof == entry.proof)
+        {
+            unique.push(entry);
+        }
+    }
+    let mut entries = unique;
+    entries.truncate(RECENT_CAP);
+
+    let Some(first) = entries.first().cloned() else {
+        let _ = std::fs::remove_file(path);
+        return;
+    };
+    let connection = LastConnection {
+        peer: first.peer,
+        profile: first.proof.profile.clone(),
+        proof: first.proof,
+        recent: entries.into_iter().skip(1).collect(),
+    };
+    match toml::to_string_pretty(&connection) {
+        Ok(text) => {
+            if let Err(error) = std::fs::write(path, text) {
+                log::debug!("[lastconn] failed to forget {peer} from {path}: {error}");
+            }
+        }
+        Err(error) => log::debug!("[lastconn] failed to encode after forgetting {peer}: {error}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

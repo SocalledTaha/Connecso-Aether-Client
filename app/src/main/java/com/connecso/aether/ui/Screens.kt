@@ -69,11 +69,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -111,6 +113,7 @@ import com.connecso.aether.data.EndpointAddress
 import com.connecso.aether.data.EndpointFamily
 import com.connecso.aether.data.EndpointMode
 import com.connecso.aether.data.EngineMode
+import com.connecso.aether.data.DEFAULT_LAN_SHARING_PORT
 import com.connecso.aether.data.LanNoticeLevel
 import com.connecso.aether.data.LocalAddress
 import com.connecso.aether.data.ScanStrategy
@@ -128,6 +131,10 @@ import com.connecso.aether.data.UpdateDownload
 import com.connecso.aether.UpdateCheckUiState
 import com.connecso.aether.service.formatBytes
 import java.io.File
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.connecso.aether.service.formatRate
 import com.connecso.aether.ui.theme.AetherTheme
 import com.connecso.aether.ui.theme.AetherType
@@ -351,6 +358,9 @@ fun HomeScreen(
     val colors = AetherTheme.colors
     val state = status.stage.toConnectState()
     val configuration = LocalConfiguration.current
+    val actualTransportLabel = status.activeTransport
+        ?.let { active -> TunnelProtocol.entries.firstOrNull { it.wireName == active }?.label }
+        ?: settings.transport.label
     var connectionDetailsDialog by rememberSaveable { mutableStateOf(false) }
 
     // Measured from the moment the service recorded, not from when this screen
@@ -546,7 +556,7 @@ fun HomeScreen(
                     Text(
                         stringResource(
                             R.string.home_connection_mode_summary,
-                            stringResource(settings.transport.label),
+                            stringResource(actualTransportLabel),
                             stringResource(if (settings.mode == com.connecso.aether.data.EngineMode.PROXY) R.string.home_mode_proxy else R.string.home_mode_vpn),
                         ),
                         style = AetherTheme.type.Small, color = colors.text2,
@@ -620,7 +630,7 @@ fun HomeScreen(
                         EngineStage.STOPPING -> R.string.home_state_stopping
                         EngineStage.ERROR -> R.string.couldn_t_connect
                     }))
-                    FactRow(stringResource(R.string.connection_transport), stringResource(settings.transport.label))
+                    FactRow(stringResource(R.string.connection_transport), stringResource(actualTransportLabel))
                     FactRow(stringResource(R.string.coverage), stringResource(if (settings.mode == com.connecso.aether.data.EngineMode.PROXY) R.string.home_mode_proxy else R.string.home_mode_vpn))
                     FactRow(stringResource(R.string.carrier), stringResource(settings.carrier.label))
                     FactRow(stringResource(R.string.destination), destinationValue)
@@ -975,6 +985,33 @@ private fun ActivationCodeBar(
     }
 }
 
+@Composable
+fun SubscriptionsScreen(
+    settings: AppSettings,
+    connected: Boolean,
+    usage: SubscriptionUsage?,
+    onSettingsChange: (AppSettings) -> Unit,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+) {
+    ScreenColumn {
+        CrumbBar(stringResource(R.string.subscriptions_title), onBack = onBack)
+        PageTitle(stringResource(R.string.subscriptions_title), stringResource(R.string.subscriptions_settings_summary))
+        ActivationCodeBar(
+            settings = settings,
+            connected = connected,
+            onSettingsChange = onSettingsChange,
+            onRefresh = onRefresh,
+        )
+        SubscriptionUsageCard(
+            settings = settings,
+            usage = usage,
+            onClick = {},
+            onRefresh = onRefresh,
+        )
+        Note(stringResource(R.string.subscriptions_chain_note))
+    }
+}
 @Composable
 private fun SubscriptionUsageCard(
     settings: AppSettings,
@@ -1889,6 +1926,7 @@ fun RoutesScreen(
     onSettingsChange: (AppSettings) -> Unit,
     onGoToEndpoint: () -> Unit,
     onGoToRoutingRules: () -> Unit = {},
+    onGoToTraffic: () -> Unit = {},
     onFetchBridges: (String) -> Unit = {},
     bridgesFetching: Boolean = false,
     bridgesMessage: BridgeMessage? = null,
@@ -1897,9 +1935,6 @@ fun RoutesScreen(
     endpointModifier: Modifier = Modifier,
     routingRulesModifier: Modifier = Modifier,
 ) {
-    var multiHopExpanded by rememberSaveable {
-        mutableStateOf(settings.secondCarrier != null || settings.showAdvanced)
-    }
     // Held locally so typing is not fought by the settings flow round-tripping
     // through DataStore, and refreshed when something else writes them -- which
     // is what the fetch button does.
@@ -1912,15 +1947,234 @@ fun RoutesScreen(
     }
 
     ScreenColumn {
-        PageTitle(stringResource(R.string.home_methods_title), stringResource(R.string.home_methods_description))
+        PageTitle(stringResource(R.string.routes_transports_title), stringResource(R.string.routes_transports_description))
+
+        // Keep the Aether route controls together and visible even when the
+        // carrier is automatic. These settings are serialized into the native
+        // engine config, so hiding them under a manual-carrier branch made the
+        // mobile Route & transports page look as if the engine had no advanced
+        // route controls at all.
+        AetherCard(modifier = Modifier.testTag("routes-transports")) {
+            CardHead(
+                stringResource(R.string.transport_discovery),
+                stringResource(R.string.how_hard_to_search_for_a_route),
+            )
+            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SectionLabel(
+                    stringResource(R.string.protocol),
+                    Modifier.padding(start = 4.dp, bottom = 4.dp),
+                )
+                TunnelProtocol.entries.forEach { protocol ->
+                    OptionRow(
+                        code = protocol.wireName.uppercase(),
+                        title = stringResource(protocol.label),
+                        subtitle = when (protocol) {
+                            TunnelProtocol.AUTO -> stringResource(R.string.finds_what_this_network_allows_and_remembers)
+                            TunnelProtocol.H3 -> stringResource(R.string.quic_faster_where_udp_gets_through)
+                            TunnelProtocol.H2 -> stringResource(R.string.tcp_survives_networks_that_block_udp)
+                            TunnelProtocol.WIREGUARD -> stringResource(R.string.udp_with_an_obfuscation_sweep_separate_identity)
+                            TunnelProtocol.MASQUE_IN_MASQUE -> stringResource(R.string.two_masque_hops_where_one_is_recognised)
+                            TunnelProtocol.WARP_IN_WARP,
+                            TunnelProtocol.WIREGUARD_OVER_MASQUE -> stringResource(R.string.nested_tunnel_slower_harder_to_classify)
+                        },
+                        selected = settings.transport == protocol,
+                        tag = "routes-transport-${protocol.wireName}",
+                        onClick = { onSettingsChange(settings.copy(transport = protocol)) },
+                    )
+                }
+
+                Divider()
+                SectionLabel(
+                    stringResource(R.string.discovery_depth),
+                    Modifier.padding(start = 4.dp, bottom = 4.dp),
+                )
+                ScanStrategy.entries.forEach { strategy ->
+                    OptionRow(
+                        code = null,
+                        title = stringResource(strategy.label),
+                        subtitle = when (strategy) {
+                            ScanStrategy.TURBO -> stringResource(R.string.fastest_fewest_endpoints_tested)
+                            ScanStrategy.BALANCED -> stringResource(R.string.default_a_good_result_in_a_few)
+                            ScanStrategy.THOROUGH -> stringResource(R.string.tests_more_endpoints_before_choosing)
+                            ScanStrategy.STEALTH -> stringResource(R.string.quieter_probing_on_watchful_networks)
+                            ScanStrategy.VERIFIED -> stringResource(R.string.scan_verified_description)
+                            ScanStrategy.IRONCLAD -> stringResource(R.string.slowest_and_most_stubborn)
+                        },
+                        selected = settings.scanStrategy == strategy,
+                        tag = "routes-discovery-${strategy.wireName}",
+                        onClick = { onSettingsChange(settings.copy(scanStrategy = strategy)) },
+                    )
+                }
+
+                Divider()
+                SectionLabel(
+                    stringResource(R.string.addresses),
+                    Modifier.padding(start = 4.dp, bottom = 4.dp),
+                )
+                SegGroup(
+                    options = listOf(true, false),
+                    selected = settings.dualStack,
+                    label = { enabled ->
+                        stringResource(if (enabled) R.string.ipv4_ipv6 else R.string.ipv4_only)
+                    },
+                    onSelect = { enabled -> onSettingsChange(settings.copy(dualStack = enabled)) },
+                    modifier = Modifier.testTag("routes-address-family"),
+                )
+                Text(
+                    stringResource(R.string.turn_off_ipv6_if_a_network_handles),
+                    Modifier.padding(horizontal = 4.dp, vertical = 7.dp),
+                    style = AetherTheme.type.Small,
+                    color = AetherTheme.colors.text2,
+                )
+
+                Divider()
+                MasqueSniControl(settings.tlsOptions.masqueSni, "routes-masque-sni") { value ->
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(masqueSni = value)))
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // These settings already existed in the mobile app, but were scattered
+        // across the Tools screen. Keep the route-affecting controls together
+        // here so this page is a real counterpart to Windows Routes & transports.
+        AetherCard {
+            CardHead(
+                stringResource(R.string.routes_advanced_title),
+                stringResource(R.string.routes_advanced_description),
+            )
+            Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SectionLabel(stringResource(R.string.obfuscation), Modifier.padding(start = 4.dp, bottom = 4.dp))
+                NOIZE_PROFILES.forEach { (value, title, subtitle) ->
+                    OptionRow(
+                        code = null,
+                        title = stringResource(title),
+                        subtitle = stringResource(subtitle),
+                        selected = settings.noizeProfile == value,
+                        onClick = { onSettingsChange(settings.copy(noizeProfile = value)) },
+                    )
+                }
+            }
+            Divider()
+            ToggleSettingRow(
+                title = stringResource(R.string.check_the_connection_works),
+                subtitle = stringResource(R.string.sends_one_test_request_after_connecting_leave),
+                checked = settings.validationEnabled,
+                onCheckedChange = { onSettingsChange(settings.copy(validationEnabled = it)) },
+                modifier = Modifier.testTag("routes-validation-switch"),
+            )
+            Divider()
+            ToggleSettingRow(
+                title = stringResource(R.string.split_the_tls_handshake),
+                subtitle = stringResource(R.string.sends_the_first_packet_in_pieces_so),
+                checked = settings.fragmentTls,
+                onCheckedChange = { onSettingsChange(settings.copy(fragmentTls = it)) },
+                modifier = Modifier.testTag("routes-fragment-tls-switch"),
+            )
+            if (settings.fragmentTls) {
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TlsFragmentMode.entries.forEach { mode ->
+                        CheckRow(stringResource(mode.label), "", settings.tlsOptions.fragmentMode == mode) {
+                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentMode = mode)))
+                        }
+                    }
+                    if (settings.tlsOptions.fragmentMode == TlsFragmentMode.CUSTOM) {
+                        Text(stringResource(R.string.tls_fragment_size), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                        SettingsPlainField(settings.tlsOptions.fragmentSize, "routes-fragment-size") {
+                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentSize = it)))
+                        }
+                        Text(stringResource(R.string.tls_fragment_delay), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                        SettingsPlainField(settings.tlsOptions.fragmentDelay, "routes-fragment-delay") {
+                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentDelay = it)))
+                        }
+                    }
+                    CheckRow(stringResource(R.string.tls_split_sni), "", settings.tlsOptions.splitSni) {
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(splitSni = !settings.tlsOptions.splitSni)))
+                    }
+                }
+            }
+            Divider()
+            ToggleSettingRow(
+                title = stringResource(R.string.encrypted_client_hello),
+                subtitle = stringResource(R.string.hides_which_site_is_being_reached_only),
+                checked = settings.encryptedHello,
+                onCheckedChange = { onSettingsChange(settings.copy(encryptedHello = it)) },
+                modifier = Modifier.testTag("routes-ech-switch"),
+            )
+            if (settings.encryptedHello) {
+                Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CheckRow(stringResource(R.string.protocol_automatic), "", !settings.tlsOptions.customEch) {
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(customEch = false)))
+                    }
+                    CheckRow(stringResource(R.string.tls_custom), "", settings.tlsOptions.customEch) {
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(customEch = true)))
+                    }
+                    if (settings.tlsOptions.customEch) {
+                        Text(stringResource(R.string.tls_ech_config), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                        SettingsPlainField(settings.tlsOptions.echConfigList, "routes-ech-config") {
+                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echConfigList = it)))
+                        }
+                    }
+                    Text(stringResource(R.string.tls_ech_dns), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                    SettingsPlainField(settings.tlsOptions.echDns, "routes-ech-dns") {
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echDns = it)))
+                    }
+                    Text(stringResource(R.string.tls_ech_domain), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                    SettingsPlainField(settings.tlsOptions.echDomain, "routes-ech-domain") {
+                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echDomain = it)))
+                    }
+                }
+            }
+            Divider()
+            ToggleSettingRow(
+                title = stringResource(R.string.replace_a_refused_identity),
+                subtitle = stringResource(R.string.if_cloudflare_stops_accepting_the_saved_identity),
+                checked = settings.autoReprovision,
+                onCheckedChange = { onSettingsChange(settings.copy(autoReprovision = it)) },
+            )
+            Divider()
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(stringResource(R.string.tls_advanced_options), style = AetherTheme.type.RowTitle, color = AetherTheme.colors.text)
+                Text(stringResource(R.string.tls_ciphers), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.tlsCiphers, "routes-tls-ciphers") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tlsCiphers = it)))
+                }
+                Text(stringResource(R.string.tls_key_groups), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsGroups, "routes-tls-groups") {
+                    onSettingsChange(settings.copy(tlsGroups = it))
+                }
+                CheckRow(stringResource(R.string.tls_disable_grease), "", settings.tlsOptions.disableGrease) {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(disableGrease = !settings.tlsOptions.disableGrease)))
+                }
+                Text(stringResource(R.string.tls_enroll_address), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.enrollAddress, "routes-tls-enroll") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(enrollAddress = it)))
+                }
+                Text(stringResource(R.string.tls13_ciphers), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.tls13Ciphers, "routes-tls13-ciphers") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tls13Ciphers = it)))
+                }
+                Text(stringResource(R.string.tls_key_shares), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.tlsKeyShares, "routes-tls-key-shares") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tlsKeyShares = it)))
+                }
+                Text(stringResource(R.string.warp_api_host), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.apiHost, "routes-warp-api-host") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(apiHost = it)))
+                }
+                Text(stringResource(R.string.warp_api_sni), style = AetherTheme.type.Small, color = AetherTheme.colors.text2)
+                SettingsPlainField(settings.tlsOptions.apiSni, "routes-warp-api-sni") {
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(apiSni = it)))
+                }
+                settings.tlsOptions.validationError(settings.fragmentTls, settings.encryptedHello)?.let { Note(stringResource(it)) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
         if (!settings.automaticCarrier) {
             AetherCard {
-                AdvancedSection(
-                    badge = stringResource(R.string.home_multi_hop),
-                    expanded = multiHopExpanded,
-                    onToggle = { multiHopExpanded = !multiHopExpanded },
-                    tag = "multi-hop-toggle",
-                ) {
+                CardHead(stringResource(R.string.home_multi_hop), stringResource(R.string.carrier_chain_settings_summary))
+                Column {
                     Divider()
 
                     // Two lists rather than one, because the pair is ordered and a
@@ -2532,288 +2786,95 @@ fun TrafficScreen(
     onGoToEndpoint: () -> Unit = {},
     onGoToRoutingRules: () -> Unit = {},
 ) {
-    var advanced by rememberSaveable { mutableStateOf(settings.showAdvanced) }
-    var previousAdvancedDefault by rememberSaveable { mutableStateOf(settings.showAdvanced) }
-    LaunchedEffect(settings.showAdvanced) {
-        if (previousAdvancedDefault != settings.showAdvanced) {
-            advanced = settings.showAdvanced
-            previousAdvancedDefault = settings.showAdvanced
-        }
-    }
-    // Keyed on the switch, not on the stored value. Saving is a round trip
-    // through DataStore, so a field bound straight to settings is rewritten
-    // with the old text between keystrokes and cannot be typed into.
     var upstreamText by remember(settings.upstreamProxy) { mutableStateOf(settings.upstreamProxy) }
     var dnsText by remember(settings.dnsServers) { mutableStateOf(settings.dnsServers) }
     val colors = AetherTheme.colors
 
     ScreenColumn {
-        CrumbBar(stringResource(R.string.home_tools_title), onBack = onBack)
-        PageTitle(stringResource(R.string.home_tools_title), stringResource(R.string.home_tools_description))
+        CrumbBar(stringResource(R.string.settings_traffic_dns), onBack = onBack)
+        PageTitle(stringResource(R.string.settings_traffic_dns), stringResource(R.string.settings_traffic_dns_summary))
         AetherCard {
-            RowCard(AetherIcons.Radar, stringResource(R.string.home_scan_endpoints),
+            RowCard(
+                AetherIcons.Radar,
+                stringResource(R.string.home_scan_endpoints),
                 stringResource(R.string.home_scan_endpoints_summary),
-                modifier = Modifier.testTag("tools-endpoint"), onClick = onGoToEndpoint)
+                modifier = Modifier.testTag("tools-endpoint"),
+                onClick = onGoToEndpoint,
+            )
             Divider()
-            RowCard(AetherIcons.Routes, stringResource(R.string.routing_rules), settings.routingSummary(),
-                modifier = Modifier.testTag("tools-routing-rules"), onClick = onGoToRoutingRules)
+            RowCard(
+                AetherIcons.Routes,
+                stringResource(R.string.routing_rules),
+                settings.routingSummary(),
+                modifier = Modifier.testTag("tools-routing-rules"),
+                onClick = onGoToRoutingRules,
+            )
         }
         Spacer(Modifier.height(12.dp))
 
-        Spacer(Modifier.height(12.dp))
-        Spacer(Modifier.height(12.dp))
         AetherCard {
-            AdvancedSection(
-                badge = stringResource(R.string.obfuscation_blocking_port),
-                expanded = advanced,
-                onToggle = { advanced = !advanced },
-            ) {
-                CardHead(stringResource(R.string.obfuscation), stringResource(R.string.makes_tunnel_traffic_harder_to_fingerprint_costs))
-                Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    NOIZE_PROFILES.forEach { (value, title, subtitle) ->
-                        OptionRow(
-                            code = null,
-                            title = stringResource(title),
-                            subtitle = stringResource(subtitle),
-                            selected = settings.noizeProfile == value,
-                            onClick = { onSettingsChange(settings.copy(noizeProfile = value)) },
-                        )
-                    }
-                }
+            CardHead(stringResource(R.string.dns_inside_the_tunnel), stringResource(R.string.comma_separated_leave_empty_for_the_engine))
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+                PlainField(
+                    value = dnsText,
+                    tag = "dns-servers-field",
+                    onValueChange = { entered ->
+                        dnsText = entered
+                        onSettingsChange(settings.copy(dnsServers = entered))
+                    },
+                )
+            }
+            Divider()
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+                Text(stringResource(R.string.dial_out_through_a_proxy), style = AetherTheme.type.RowTitle, color = colors.text)
+                Text(stringResource(R.string.send_everything_the_tunnel_dials_through_a), style = AetherTheme.type.Small, color = colors.text2)
+                Spacer(Modifier.height(9.dp))
+                PlainField(
+                    value = upstreamText,
+                    tag = "upstream-proxy-field",
+                    onValueChange = { entered ->
+                        upstreamText = entered
+                        onSettingsChange(settings.copy(upstreamProxy = entered))
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
 
-                Divider()
-                Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
-                    Text(stringResource(R.string.dns_inside_the_tunnel), style = AetherTheme.type.RowTitle, color = colors.text)
-                    Text(
-                        stringResource(R.string.comma_separated_leave_empty_for_the_engine),
-                        style = AetherTheme.type.Small,
-                        color = colors.text2,
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    PlainField(
-                        value = dnsText,
-                        tag = "dns-servers-field",
-                        onValueChange = { entered ->
-                            dnsText = entered
-                            onSettingsChange(settings.copy(dnsServers = entered))
-                        },
-                    )
-                }
-
-                Divider()
-                Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
-                    Text(stringResource(R.string.dial_out_through_a_proxy), style = AetherTheme.type.RowTitle, color = colors.text)
-                    Text(
-                        stringResource(R.string.send_everything_the_tunnel_dials_through_a),
-                        style = AetherTheme.type.Small,
-                        color = colors.text2,
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    PlainField(
-                        value = upstreamText,
-                        tag = "upstream-proxy-field",
-                        onValueChange = { entered ->
-                            upstreamText = entered
-                            onSettingsChange(settings.copy(upstreamProxy = entered))
-                        },
-                    )
-                }
-
-                Divider()
-                Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
-                    Text(stringResource(R.string.wireguard_keepalive), style = AetherTheme.type.RowTitle, color = colors.text)
-                    Text(
-                        stringResource(R.string.seconds_between_the_packets_that_hold_the),
-                        style = AetherTheme.type.Small,
-                        color = colors.text2,
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    SegGroup(
-                        options = listOf(5, 15, 25),
-                        selected = settings.wgKeepalive,
-                        label = { stringResource(R.string.it_s, it) },
-                        onSelect = { onSettingsChange(settings.copy(wgKeepalive = it)) },
-                    )
-                }
-
+        AetherCard {
+            CardHead(stringResource(R.string.traffic_protection), stringResource(R.string.traffic_protection_summary))
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 13.dp)) {
+                Text(stringResource(R.string.wireguard_keepalive), style = AetherTheme.type.RowTitle, color = colors.text)
+                Text(stringResource(R.string.seconds_between_the_packets_that_hold_the), style = AetherTheme.type.Small, color = colors.text2)
+                Spacer(Modifier.height(9.dp))
+                SegGroup(
+                    options = listOf(5, 15, 25),
+                    selected = settings.wgKeepalive,
+                    label = { stringResource(R.string.it_s, it) },
+                    onSelect = { onSettingsChange(settings.copy(wgKeepalive = it)) },
+                )
+            }
+            Divider()
+            ToggleSettingRow(
+                title = stringResource(R.string.block_traffic_if_the_tunnel_fails),
+                subtitle = stringResource(R.string.when_every_retry_is_spent_hold_a),
+                checked = settings.killSwitch,
+                onCheckedChange = { onSettingsChange(settings.copy(killSwitch = it)) },
+                modifier = Modifier.testTag("kill-switch"),
+            )
+            if (settings.killSwitch) {
                 Divider()
                 ToggleSettingRow(
-                    title = stringResource(R.string.block_traffic_if_the_tunnel_fails),
-                    subtitle = stringResource(R.string.when_every_retry_is_spent_hold_a),
-                    checked = settings.killSwitch,
-                    onCheckedChange = { onSettingsChange(settings.copy(killSwitch = it)) },
-                    modifier = Modifier.testTag("kill-switch"),
+                    title = stringResource(R.string.keep_blocking_after_you_disconnect),
+                    subtitle = stringResource(R.string.nothing_reaches_the_internet_between_sessions_un),
+                    checked = settings.strictKillSwitch,
+                    onCheckedChange = { onSettingsChange(settings.copy(strictKillSwitch = it)) },
+                    modifier = Modifier.testTag("strict-kill-switch"),
                 )
-
-                if (settings.killSwitch) {
-                    Divider()
-                    ToggleSettingRow(
-                        title = stringResource(R.string.keep_blocking_after_you_disconnect),
-                        subtitle = stringResource(R.string.nothing_reaches_the_internet_between_sessions_un),
-                        checked = settings.strictKillSwitch,
-                        onCheckedChange = {
-                            onSettingsChange(settings.copy(strictKillSwitch = it))
-                        },
-                        modifier = Modifier.testTag("strict-kill-switch"),
-                    )
-                }
-
-                Divider()
-                ToggleSettingRow(
-                    title = stringResource(R.string.match_rules_on_domain_names),
-                    subtitle = stringResource(R.string.reads_the_name_from_a_connection_s),
-                    checked = settings.routeSniff,
-                    onCheckedChange = { onSettingsChange(settings.copy(routeSniff = it)) },
-                    modifier = Modifier.testTag("route-sniff-switch"),
-                )
-
-                Divider()
-                ToggleSettingRow(
-                    title = stringResource(R.string.replace_a_refused_identity),
-                    subtitle = stringResource(R.string.if_cloudflare_stops_accepting_the_saved_identity),
-                    checked = settings.autoReprovision,
-                    onCheckedChange = { onSettingsChange(settings.copy(autoReprovision = it)) },
-                    modifier = Modifier.testTag("auto-reprovision-switch"),
-                )
-
-                Divider()
-                ToggleSettingRow(
-                    title = stringResource(R.string.check_the_connection_works),
-                    subtitle = stringResource(R.string.sends_one_test_request_after_connecting_leave),
-                    checked = settings.validationEnabled,
-                    onCheckedChange = { onSettingsChange(settings.copy(validationEnabled = it)) },
-                    modifier = Modifier.testTag("validation-switch"),
-                )
-
-                Divider()
-                ToggleSettingRow(
-                    title = stringResource(R.string.split_the_tls_handshake),
-                    subtitle = stringResource(R.string.sends_the_first_packet_in_pieces_so),
-                    checked = settings.fragmentTls,
-                    onCheckedChange = { onSettingsChange(settings.copy(fragmentTls = it)) },
-                    modifier = Modifier.testTag("fragment-tls-switch"),
-                )
-                if (settings.fragmentTls) {
-                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        TlsFragmentMode.entries.forEach { mode ->
-                            CheckRow(stringResource(mode.label), "", settings.tlsOptions.fragmentMode == mode) {
-                                onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentMode = mode)))
-                            }
-                        }
-                        if (settings.tlsOptions.fragmentMode == TlsFragmentMode.CUSTOM) {
-                            var size by remember { mutableStateOf(settings.tlsOptions.fragmentSize) }
-                            var delay by remember { mutableStateOf(settings.tlsOptions.fragmentDelay) }
-                            Text(stringResource(R.string.tls_fragment_size), style = AetherTheme.type.Small, color = colors.text2)
-                            PlainField(size, "fragment-size-field") {
-                                size = it
-                                onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentSize = it)))
-                            }
-                            Text(stringResource(R.string.tls_fragment_delay), style = AetherTheme.type.Small, color = colors.text2)
-                            PlainField(delay, "fragment-delay-field") {
-                                delay = it
-                                onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(fragmentDelay = it)))
-                            }
-                            CheckRow(stringResource(R.string.tls_split_sni), "", settings.tlsOptions.splitSni) {
-                                onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(splitSni = !settings.tlsOptions.splitSni)))
-                            }
-                        }
-                        Note(stringResource(R.string.tls_fragment_scope))
-                    }
-                }
-
-                Divider()
-                ToggleSettingRow(
-                    title = stringResource(R.string.encrypted_client_hello),
-                    subtitle = stringResource(R.string.hides_which_site_is_being_reached_only),
-                    checked = settings.encryptedHello,
-                    onCheckedChange = { onSettingsChange(settings.copy(encryptedHello = it)) },
-                    modifier = Modifier.testTag("ech-switch"),
-                )
-                if (settings.encryptedHello) {
-                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        CheckRow(stringResource(R.string.protocol_automatic), "", !settings.tlsOptions.customEch) {
-                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(customEch = false)))
-                        }
-                        CheckRow(stringResource(R.string.tls_custom), "", settings.tlsOptions.customEch) {
-                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(customEch = true)))
-                        }
-                        if (settings.tlsOptions.customEch) {
-                            var ech by remember { mutableStateOf(settings.tlsOptions.echConfigList) }
-                            Text(stringResource(R.string.tls_ech_config), style = AetherTheme.type.Small, color = colors.text2)
-                            PlainField(ech, "ech-config-field") {
-                                ech = it
-                                onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echConfigList = it)))
-                            }
-                        }
-                        Text(stringResource(R.string.tls_ech_dns), style = AetherTheme.type.Small, color = colors.text2)
-                        SettingsPlainField(settings.tlsOptions.echDns, "ech-dns-field") {
-                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echDns = it)))
-                        }
-                        Text(stringResource(R.string.tls_ech_domain), style = AetherTheme.type.Small, color = colors.text2)
-                        SettingsPlainField(settings.tlsOptions.echDomain, "ech-domain-field") {
-                            onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(echDomain = it)))
-                        }
-                        Note(stringResource(R.string.tls_ech_scope))
-                    }
-                }
-
-                Divider()
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(stringResource(R.string.tls_ciphers), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.tlsCiphers, "tls-ciphers-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tlsCiphers = it)))
-                    }
-                    Text(stringResource(R.string.tls_key_groups), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsGroups, "tls-groups-field") {
-                        onSettingsChange(settings.copy(tlsGroups = it))
-                    }
-                    CheckRow(stringResource(R.string.tls_disable_grease), "", settings.tlsOptions.disableGrease) {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(disableGrease = !settings.tlsOptions.disableGrease)))
-                    }
-                    Text(stringResource(R.string.tls_enroll_address), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.enrollAddress, "enroll-address-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(enrollAddress = it)))
-                    }
-                    Text(stringResource(R.string.tls13_ciphers), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.tls13Ciphers, "tls13-ciphers-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tls13Ciphers = it)))
-                    }
-                    Text(stringResource(R.string.tls_key_shares), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.tlsKeyShares, "tls-key-shares-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(tlsKeyShares = it)))
-                    }
-                    Text(stringResource(R.string.masque_sni), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.masqueSni, "masque-sni-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(masqueSni = it)))
-                    }
-                    Text(stringResource(R.string.warp_api_host), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.apiHost, "warp-api-host-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(apiHost = it)))
-                    }
-                    Text(stringResource(R.string.warp_api_sni), style = AetherTheme.type.Small, color = colors.text2)
-                    SettingsPlainField(settings.tlsOptions.apiSni, "warp-api-sni-field") {
-                        onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(apiSni = it)))
-                    }
-                    Note(stringResource(R.string.tls_fingerprint_scope))
-                }
-                settings.tlsOptions.validationError(settings.fragmentTls, settings.encryptedHello)?.let {
-                    Note(stringResource(it))
-                }
-
-                Divider()
-                // Read-only on purpose: the resolvers are fixed inside the engine
-                // and there is no config key to change them.
-                SettingRow(
-                    title = stringResource(R.string.dns_resolvers),
-                    subtitle = stringResource(R.string.fixed_in_the_engine_not_configurable_yet),
-                ) {
-                    Text("1.1.1.1", style = AetherTheme.type.Data, color = colors.text2)
-                }
             }
         }
     }
 }
-
 /** The three the engine's `from_profile` actually distinguishes. */
 // The wire name the engine wants, then the two resource ids the row shows.
 // Built once at class-load, so it holds ids rather than resolved text.
@@ -2835,6 +2896,7 @@ private fun LanCredentialField(
     label: String,
     value: String,
     tag: String,
+    numeric: Boolean = false,
     onValueChange: (String) -> Unit,
 ) {
     val colors = AetherTheme.colors
@@ -2844,7 +2906,9 @@ private fun LanCredentialField(
         // Whitespace is dropped as it is typed rather than trimmed on save: a
         // trailing space in a password is invisible on screen and rejected by
         // the engine, which looks like the password itself being wrong.
-        onValueChange = { entered -> onValueChange(entered.filterNot(Char::isWhitespace)) },
+        onValueChange = { entered ->
+            onValueChange(if (numeric) entered.filter(Char::isDigit) else entered.filterNot(Char::isWhitespace))
+        },
         modifier = Modifier
             .fillMaxWidth()
             .tvTextFieldSupport(interaction)
@@ -2852,6 +2916,7 @@ private fun LanCredentialField(
         interactionSource = interaction,
         textStyle = AetherTheme.type.Data.copy(color = colors.text),
         label = { Text(label, style = AetherTheme.type.Small) },
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
         singleLine = true,
         shape = RoundedCornerShape(14.dp),
         colors = TextFieldDefaults.colors(
@@ -2910,7 +2975,7 @@ private fun RateColumn(
 
 /** Keep typing synchronous while DataStore acknowledges earlier saves asynchronously. */
 @Composable
-private fun SettingsPlainField(
+internal fun SettingsPlainField(
     value: String,
     tag: String,
     onValueChange: (String) -> Unit,
@@ -2998,6 +3063,17 @@ fun RoutingRulesScreen(
             }
             Spacer(Modifier.height(12.dp))
         }
+
+        AetherCard {
+            ToggleSettingRow(
+                title = stringResource(R.string.match_rules_on_domain_names),
+                subtitle = stringResource(R.string.reads_the_name_from_a_connection_s),
+                checked = settings.routeSniff,
+                onCheckedChange = { onSettingsChange(settings.copy(routeSniff = it)) },
+                modifier = Modifier.testTag("routing-rules-sniff"),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
 
         AetherCard {
             CardHead(
@@ -3128,7 +3204,15 @@ fun SettingsScreen(
     onAddWidget: () -> Unit,
     onGoToDiagnostics: () -> Unit,
     onGoToAbout: () -> Unit,
+    onGoToLicenses: () -> Unit = {},
     onGoToIdentity: () -> Unit,
+    onGoToLanSharing: () -> Unit = {},
+    onGoToSubscriptions: () -> Unit = {},
+    onGoToRoutingRules: () -> Unit = {},
+    onGoToRoutes: () -> Unit = {},
+    onGoToEndpoint: () -> Unit = {},
+    onGoToTraffic: () -> Unit = {},
+    onGoToConnectionMethods: () -> Unit = {},
     isTelevision: Boolean = false,
     identityModifier: Modifier = Modifier,
     diagnosticsModifier: Modifier = Modifier,
@@ -3153,6 +3237,63 @@ fun SettingsScreen(
             LanguageSetting(
                 selected = settings.language,
                 onSelect = { onSettingsChange(settings.copy(language = it)) },
+            )
+        }
+
+        AetherCard {
+            CardHead(stringResource(R.string.settings_connectivity), stringResource(R.string.settings_connectivity_summary))
+            RowCard(
+                icon = AetherIcons.Sliders,
+                title = stringResource(R.string.settings_connection_methods),
+                subtitle = stringResource(R.string.settings_connection_methods_summary),
+                onClick = onGoToConnectionMethods,
+            )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Routes,
+                title = stringResource(R.string.routes_transports_title),
+                subtitle = stringResource(R.string.settings_advanced_transports_summary),
+                modifier = Modifier.testTag("settings-routes-transports"),
+                onClick = onGoToRoutes,
+            )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Radar,
+                title = stringResource(R.string.settings_endpoints),
+                subtitle = stringResource(R.string.settings_endpoints_summary),
+                onClick = onGoToEndpoint,
+            )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Traffic,
+                title = stringResource(R.string.settings_traffic_dns),
+                subtitle = stringResource(R.string.settings_traffic_dns_summary),
+                onClick = onGoToTraffic,
+            )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Routes,
+                title = stringResource(R.string.routing_rules),
+                subtitle = stringResource(R.string.routing_rules_settings_summary),
+                onClick = onGoToRoutingRules,
+            )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Globe,
+                title = stringResource(R.string.lan_sharing_title),
+                subtitle = stringResource(R.string.lan_sharing_settings_summary),
+                onClick = onGoToLanSharing,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        AetherCard {
+            CardHead(stringResource(R.string.subscriptions_title), stringResource(R.string.subscriptions_settings_summary))
+            RowCard(
+                icon = AetherIcons.Globe,
+                title = stringResource(R.string.subscriptions_title),
+                subtitle = stringResource(R.string.subscriptions_settings_summary),
+                onClick = onGoToSubscriptions,
             )
         }
 
@@ -3273,10 +3414,342 @@ fun SettingsScreen(
                 modifier = aboutModifier.testTag("settings-about"),
                 onClick = onGoToAbout,
             )
+            Divider()
+            RowCard(
+                icon = AetherIcons.Info,
+                title = stringResource(R.string.open_source_licenses),
+                subtitle = stringResource(R.string.open_source_licenses_summary),
+                onClick = onGoToLicenses,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
         CommunityFooter()
+    }
+}
+
+@Composable
+fun ConnectionMethodsScreen(
+    settings: AppSettings,
+    onSettingsChange: (AppSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    ScreenColumn {
+        CrumbBar(stringResource(R.string.settings_connection_methods), onBack = onBack)
+        PageTitle(
+            stringResource(R.string.settings_connection_methods),
+            stringResource(R.string.settings_connection_methods_summary),
+        )
+        AetherCard {
+            CardHead(stringResource(R.string.carrier), stringResource(R.string.settings_connection_methods_summary))
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                MethodChoices(settings, onSettingsChange)
+            }
+            Divider()
+            CardHead(stringResource(R.string.routes_transports_title), stringResource(R.string.how_hard_to_search_for_a_route))
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                TunnelProtocol.entries.forEach { protocol ->
+                    OptionRow(
+                        code = protocol.wireName.uppercase(),
+                        title = stringResource(protocol.label),
+                        subtitle = stringResource(when (protocol) {
+                            TunnelProtocol.AUTO -> R.string.finds_what_this_network_allows_and_remembers
+                            TunnelProtocol.H3 -> R.string.quic_faster_where_udp_gets_through
+                            TunnelProtocol.H2 -> R.string.tcp_survives_networks_that_block_udp
+                            TunnelProtocol.WIREGUARD -> R.string.udp_with_an_obfuscation_sweep_separate_identity
+                            TunnelProtocol.MASQUE_IN_MASQUE -> R.string.two_masque_hops_where_one_is_recognised
+                            else -> R.string.nested_tunnel_slower_harder_to_classify
+                        }),
+                        selected = settings.transport == protocol,
+                        onClick = { onSettingsChange(settings.copy(transport = protocol)) },
+                    )
+                }
+                Divider()
+                SectionLabel(stringResource(R.string.discovery_depth))
+                ScanStrategy.entries.forEach { strategy ->
+                    OptionRow(
+                        code = null,
+                        title = stringResource(strategy.label),
+                        subtitle = stringResource(when (strategy) {
+                            ScanStrategy.TURBO -> R.string.fastest_fewest_endpoints_tested
+                            ScanStrategy.BALANCED -> R.string.default_a_good_result_in_a_few
+                            ScanStrategy.THOROUGH -> R.string.tests_more_endpoints_before_choosing
+                            ScanStrategy.STEALTH -> R.string.quieter_probing_on_watchful_networks
+                            ScanStrategy.VERIFIED -> R.string.scan_verified_description
+                            ScanStrategy.IRONCLAD -> R.string.slowest_and_most_stubborn
+                        }),
+                        selected = settings.scanStrategy == strategy,
+                        onClick = { onSettingsChange(settings.copy(scanStrategy = strategy)) },
+                    )
+                }
+                SegGroup(
+                    options = listOf(true, false),
+                    selected = settings.dualStack,
+                    label = { stringResource(if (it) R.string.ipv4_ipv6 else R.string.ipv4_only) },
+                    onSelect = { onSettingsChange(settings.copy(dualStack = it)) },
+                )
+            }
+            Divider()
+            Column(Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                MasqueSniControl(settings.tlsOptions.masqueSni, "connection-method-masque-sni") { value ->
+                    onSettingsChange(settings.copy(tlsOptions = settings.tlsOptions.copy(masqueSni = value)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LanSharingScreen(
+    settings: AppSettings,
+    engineStatus: EngineStatus,
+    onSettingsChange: (AppSettings) -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val colors = AetherTheme.colors
+    var localIp by remember { mutableStateOf(LocalAddress.onLocalNetwork().orEmpty()) }
+    var usernameDraft by remember(settings.lanUsername) { mutableStateOf(settings.lanUsername) }
+    var passwordDraft by remember(settings.lanPassword) { mutableStateOf(settings.lanPassword) }
+    var portDraft by remember(settings.lanPort) { mutableStateOf(settings.lanPort.toString()) }
+    var qrProtocol by rememberSaveable { mutableStateOf<String?>(null) }
+    val credentialsReady = settings.lanUsername.isNotBlank() && settings.lanPassword.isNotBlank()
+    val credentialsHalfFilled = settings.lanUsername.isBlank() != settings.lanPassword.isBlank()
+    val sharingConfigReady = !credentialsHalfFilled
+    val isRunning = settings.lanSharing && sharingConfigReady && engineStatus.stage == EngineStage.CONNECTED
+    val address = localIp.ifBlank { stringResource(R.string.lan_ip_unavailable) }
+    val port = settings.lanPort.coerceIn(1_024, 65_535)
+    val endpoint = if (localIp.isBlank()) "" else "$localIp:$port"
+    fun proxyUri(scheme: String): String =
+        if (localIp.isBlank() || !sharingConfigReady) "" else buildString {
+            append(scheme).append("://")
+            if (credentialsReady) {
+                append(android.net.Uri.encode(settings.lanUsername))
+                append(':').append(android.net.Uri.encode(settings.lanPassword)).append('@')
+            }
+            append(localIp).append(':').append(port)
+            append("#Connecso-LAN")
+        }
+    val socksUri = proxyUri("socks")
+
+    ScreenColumn {
+        CrumbBar(stringResource(R.string.lan_sharing_title), onBack = onBack)
+        PageTitle(stringResource(R.string.lan_sharing_title), stringResource(R.string.lan_sharing_description))
+
+        AetherCard {
+            ToggleSettingRow(
+                title = stringResource(R.string.allow_connections_from_lan),
+                subtitle = stringResource(if (isRunning) R.string.lan_status_running else R.string.lan_status_stopped),
+                checked = settings.lanSharing,
+                onCheckedChange = { enabled -> onSettingsChange(settings.copy(lanSharing = enabled)) },
+                modifier = Modifier.testTag("lan-sharing-toggle"),
+            )
+            Divider()
+            SettingRow(
+                title = stringResource(R.string.lan_runtime_status),
+                subtitle = stringResource(
+                    when {
+                        !settings.lanSharing -> R.string.lan_status_disabled
+                        !sharingConfigReady -> R.string.lan_half_filled
+                        engineStatus.stage != EngineStage.CONNECTED -> R.string.lan_status_engine_required
+                        else -> R.string.lan_status_running
+                    },
+                ),
+            ) {
+                Text(if (isRunning) "●" else "○", color = if (isRunning) colors.signalLive else colors.text2)
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        AetherCard {
+            CardHead(stringResource(R.string.lan_connection_details), stringResource(R.string.lan_mixed_proxy_notice))
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LanValueRow(stringResource(R.string.lan_local_address), "$address:$port")
+                LanValueRow(stringResource(R.string.lan_protocol), "HTTP + SOCKS5")
+                LanValueRow(stringResource(R.string.lan_access), stringResource(if (credentialsReady) R.string.lan_authenticated else R.string.lan_no_authentication))
+                LanCredentialField(
+                    label = stringResource(R.string.lan_port),
+                    value = portDraft,
+                    tag = "lan-sharing-port",
+                    numeric = true,
+                    onValueChange = { portDraft = it.take(5) },
+                )
+                val parsedPort = portDraft.toIntOrNull()
+                if (parsedPort == null || parsedPort !in 1_024..65_535) {
+                    Text(stringResource(R.string.lan_port_range), style = AetherTheme.type.Small, color = colors.signalFailed)
+                }
+                LanCredentialField(
+                    label = stringResource(R.string.lan_username),
+                    value = usernameDraft,
+                    tag = "lan-sharing-username",
+                    onValueChange = { usernameDraft = it },
+                )
+                LanCredentialField(
+                    label = stringResource(R.string.lan_password),
+                    value = passwordDraft,
+                    tag = "lan-sharing-password",
+                    onValueChange = { passwordDraft = it },
+                )
+                OutlineButton(
+                    text = stringResource(R.string.lan_save_credentials),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        if (parsedPort != null && parsedPort in 1_024..65_535) {
+                            onSettingsChange(settings.copy(
+                                lanPort = parsedPort,
+                                lanUsername = usernameDraft,
+                                lanPassword = passwordDraft,
+                            ))
+                        }
+                    },
+                )
+                OutlineButton(
+                    text = stringResource(R.string.lan_refresh_address),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { localIp = LocalAddress.onLocalNetwork().orEmpty() },
+                )
+                if (endpoint.isNotBlank() && sharingConfigReady) {
+                    LanValueRow(stringResource(R.string.lan_http_proxy_link), endpoint)
+                    LanValueRow(stringResource(R.string.lan_socks5_proxy_link), socksUri)
+                    Text(stringResource(if (credentialsReady) R.string.lan_http_manual_auth_setup else R.string.lan_http_manual_setup), style = AetherTheme.type.Small, color = colors.text2)
+                    val qrBitmap = remember(socksUri) {
+                        runCatching {
+                            val hints = mapOf(
+                                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                                EncodeHintType.MARGIN to 2,
+                                EncodeHintType.CHARACTER_SET to "UTF-8",
+                            )
+                            val matrix = QRCodeWriter().encode(socksUri, BarcodeFormat.QR_CODE, 900, 900, hints)
+                            android.graphics.Bitmap.createBitmap(matrix.width, matrix.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
+                                for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+                                    bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                                }
+                            }
+                        }.getOrNull()
+                    }
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.lan_connection_qr),
+                            modifier = Modifier.align(Alignment.CenterHorizontally).size(208.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).clickable { qrProtocol = "socks5" }.padding(5.dp),
+                        )
+                    } else {
+                        Text(stringResource(R.string.lan_qr_too_large), color = colors.signalFailed, style = AetherTheme.type.Body)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlineButton(
+                            text = stringResource(R.string.lan_copy_socks5_link),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Connecso SOCKS5", socksUri))
+                            },
+                        )
+                        OutlineButton(
+                            text = stringResource(R.string.lan_share_profile),
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val profile = """Connecso LAN Proxy
+Address: $endpoint
+Protocols: HTTP Proxy, SOCKS5
+${if (credentialsReady) "Username: ${settings.lanUsername}\nPassword: ${settings.lanPassword}" else "Authentication: none"}
+HTTP: enter the address and port${if (credentialsReady) ", then the credentials" else ""} manually.
+SOCKS5: $socksUri"""
+                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_TEXT, profile)
+                                }
+                                context.startActivity(android.content.Intent.createChooser(intent, context.getString(R.string.lan_share_profile)))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        settings.lanSharingNotice()?.let { notice ->
+            Spacer(Modifier.height(12.dp))
+            AetherCard {
+                Text(
+                    stringResource(notice.text),
+                    modifier = Modifier.padding(15.dp),
+                    color = if (notice.level == LanNoticeLevel.PROBLEM) colors.signalFailed else colors.signalWorking,
+                    style = AetherTheme.type.Body,
+                )
+            }
+        }
+    }
+
+    qrProtocol?.let { protocol ->
+        LanQrDialog(
+            protocol = protocol,
+            payload = socksUri,
+            onCopy = {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Connecso SOCKS5", socksUri))
+            },
+            onDismiss = { qrProtocol = null },
+        )
+    }
+}
+
+@Composable
+private fun LanQrDialog(
+    protocol: String,
+    payload: String,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = AetherTheme.colors
+    Dialog(onDismissRequest = onDismiss) {
+        AetherCard {
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(stringResource(R.string.lan_connection_qr), style = AetherTheme.type.CardTitle, color = colors.text)
+                Text(protocol.uppercase(), style = AetherTheme.type.RowTitle, color = colors.cyan)
+                val qrBitmap = remember(payload) {
+                    runCatching {
+                        val hints = mapOf(
+                            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                            EncodeHintType.MARGIN to 2,
+                            EncodeHintType.CHARACTER_SET to "UTF-8",
+                        )
+                        val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 900, 900, hints)
+                        android.graphics.Bitmap.createBitmap(matrix.width, matrix.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
+                            for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+                                bitmap.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                            }
+                        }
+                    }.getOrNull()
+                }
+                if (qrBitmap != null) {
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.lan_connection_qr),
+                        modifier = Modifier.size(260.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(5.dp),
+                    )
+                } else {
+                    Text(stringResource(R.string.lan_qr_too_large), color = colors.signalFailed, style = AetherTheme.type.Body)
+                }
+                Text(
+                    stringResource(R.string.lan_scan_socks),
+                    style = AetherTheme.type.Small,
+                    color = colors.text2,
+                )
+                OutlineButton(text = stringResource(R.string.lan_copy_proxy_link), modifier = Modifier.fillMaxWidth(), onClick = onCopy)
+                OutlineButton(text = stringResource(R.string.close), modifier = Modifier.fillMaxWidth(), onClick = onDismiss)
+            }
+        }
+    }
+}
+@Composable
+private fun LanValueRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = AetherTheme.type.Body, color = AetherTheme.colors.text2)
+        Text(value, style = AetherTheme.type.Data, color = AetherTheme.colors.text, maxLines = 1)
     }
 }
 
@@ -3729,3 +4202,4 @@ private fun buildReport(
         append("# IP addresses replaced")
     }
 }
+

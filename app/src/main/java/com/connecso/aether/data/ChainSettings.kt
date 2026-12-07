@@ -97,24 +97,89 @@ data class ChainSettings(
     fun withActivationCode(raw: String): ChainSettings {
         val code = raw.trim()
         if (code.isEmpty()) {
+            val retained = sources.filterNot { it.url.startsWith(ACTIVATION_SUBSCRIPTION_PREFIX) }
+            val active = activeSubscriptionUrl?.takeIf { url -> retained.any { it.enabled && it.url == url } }
+                ?: retained.firstOrNull { it.enabled }?.url
             return copy(
                 activationCode = "",
-                sources = emptyList(),
-                activeSubscriptionUrl = null,
-                defaultSubscriptionUrl = null,
-                manual = "",
+                sources = retained,
+                activeSubscriptionUrl = active,
+                defaultSubscriptionUrl = defaultSubscriptionUrl?.takeIf { url -> retained.any { it.url == url } }
+                    ?: retained.firstOrNull()?.url,
                 node = null,
                 hiddenNodes = emptyList(),
             )
         }
         require(isValidActivationCode(code))
         val url = ACTIVATION_SUBSCRIPTION_PREFIX + code
+        val retained = sources.filterNot { it.url.startsWith(ACTIVATION_SUBSCRIPTION_PREFIX) }
+        val activationSource = ChainSource("Activation code", url)
         return copy(
             activationCode = code,
-            sources = listOf(ChainSource("Activation code", url)),
+            sources = listOf(activationSource) + retained,
             activeSubscriptionUrl = url,
-            defaultSubscriptionUrl = url,
-            manual = "",
+            defaultSubscriptionUrl = defaultSubscriptionUrl?.takeIf { chosen ->
+                chosen == url || retained.any { it.url == chosen }
+            } ?: url,
+            node = null,
+            hiddenNodes = emptyList(),
+        )
+    }
+
+    fun withSubscription(source: ChainSource): ChainSettings {
+        require(isValidSubscriptionUrl(source.url))
+        val normalized = source.copy(name = source.name.trim().ifBlank { "Subscription" }, url = source.url.trim())
+        val updated = sources.filterNot { it.url == normalized.url } + normalized
+        return copy(
+            sources = updated,
+            activeSubscriptionUrl = activeSubscriptionUrl ?: normalized.url,
+            defaultSubscriptionUrl = defaultSubscriptionUrl ?: normalized.url,
+            node = null,
+            hiddenNodes = emptyList(),
+        )
+    }
+
+    fun replaceSubscription(previousUrl: String, source: ChainSource): ChainSettings {
+        require(!previousUrl.startsWith(ACTIVATION_SUBSCRIPTION_PREFIX))
+        require(isValidSubscriptionUrl(source.url))
+        require(sources.none { it.url == source.url && it.url != previousUrl })
+        val previous = sources.firstOrNull { it.url == previousUrl }
+            ?: throw IllegalArgumentException("Subscription not found")
+        val updated = source.copy(
+            name = source.name.trim().ifBlank { "Subscription" },
+            url = source.url.trim(),
+            enabled = previous.enabled,
+            autoRefresh = previous.autoRefresh,
+            refreshIntervalHours = previous.refreshIntervalHours,
+        )
+        return copy(
+            sources = sources.map { if (it.url == previousUrl) updated else it },
+            activeSubscriptionUrl = if (activeSubscriptionUrl == previousUrl) updated.url else activeSubscriptionUrl,
+            defaultSubscriptionUrl = if (defaultSubscriptionUrl == previousUrl) updated.url else defaultSubscriptionUrl,
+            node = null,
+            hiddenNodes = emptyList(),
+        )
+    }
+
+    fun setActiveSubscription(url: String): ChainSettings {
+        require(sources.any { it.enabled && it.url == url })
+        return copy(activeSubscriptionUrl = url, node = null, hiddenNodes = emptyList())
+    }
+
+    fun setDefaultSubscription(url: String?): ChainSettings {
+        require(url == null || sources.any { it.enabled && it.url == url })
+        return copy(defaultSubscriptionUrl = url)
+    }
+
+    fun removeSubscription(url: String): ChainSettings {
+        require(!url.startsWith(ACTIVATION_SUBSCRIPTION_PREFIX))
+        val kept = sources.filterNot { it.url == url }
+        return copy(
+            sources = kept,
+            activeSubscriptionUrl = activeSubscriptionUrl?.takeIf { it != url }
+                ?: kept.firstOrNull { it.enabled }?.url,
+            defaultSubscriptionUrl = defaultSubscriptionUrl?.takeIf { it != url }
+                ?: kept.firstOrNull()?.url,
             node = null,
             hiddenNodes = emptyList(),
         )
@@ -209,14 +274,20 @@ data class ChainSettings(
                         .mapNotNull(::activationCodeFromUrl)
                         .firstOrNull()
                 val url = code?.let { ACTIVATION_SUBSCRIPTION_PREFIX + it }
+                val restored = (0 until (sources?.length() ?: 0)).mapNotNull { index ->
+                    sources?.optJSONObject(index)?.let(ChainSource::fromJson)
+                }.filterNot { it.url.startsWith(ACTIVATION_SUBSCRIPTION_PREFIX) }
+                val allSources = listOfNotNull(url?.let { ChainSource("Activation code", it) }) + restored
                 ChainSettings(
                     enabled = json.optBoolean("enabled", false),
                     throughTunnel = json.optBoolean("throughTunnel", true),
                     activationCode = code.orEmpty(),
-                    sources = url?.let { listOf(ChainSource("Activation code", it)) }.orEmpty(),
-                    activeSubscriptionUrl = url,
-                    defaultSubscriptionUrl = url,
-                    manual = "",
+                    sources = allSources,
+                    activeSubscriptionUrl = json.optString("activeSubscriptionUrl").takeIf { value -> allSources.any { it.enabled && it.url == value } }
+                        ?: url,
+                    defaultSubscriptionUrl = json.optString("defaultSubscriptionUrl").takeIf { value -> allSources.any { it.url == value } }
+                        ?: url,
+                    manual = json.optString("manual"),
                     routeBlock = json.optString("routeBlock"),
                     routeDirect = json.optString("routeDirect"),
                     hiddenNodes = json.optJSONArray("hiddenNodes")?.let { array ->
@@ -240,6 +311,11 @@ data class ChainSettings(
         }
     }
 }
+
+private fun isValidSubscriptionUrl(raw: String): Boolean = runCatching {
+    val uri = java.net.URI(raw.trim())
+    (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) && !uri.host.isNullOrBlank()
+}.getOrDefault(false)
 
 private const val ACTIVATION_SUBSCRIPTION_PREFIX =
     "https://portal.ctenglisheducation.ir:2096/kcdqxjoahx9j8bjk/"

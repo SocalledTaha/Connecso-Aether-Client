@@ -4,6 +4,15 @@ import com.connecso.aether.R
 import org.json.JSONObject
 import java.util.Base64
 
+const val DEFAULT_MASQUE_SNI = "chatgpt.com"
+val MASQUE_SNI_PRESETS = listOf(
+    "chatgpt.com", "tgju.org", "grok.com", "hcaptcha.com", "github.com",
+    "sciencedirect.com", "elsevier.com", "researchgate.net", "hyundai.com",
+    "verizon.com", "scopus.com", "sourceforge.net", "speedtest.net",
+    "npmjs.com", "tandfonline.com", "speedtest.org", "qaraati.ir",
+    "iranva.ir", "yahoo.com",
+)
+
 enum class TlsFragmentMode(val wireName: String, val label: Int) {
     AUTOMATIC("auto", R.string.protocol_automatic),
     RECORDS("records", R.string.tls_records_preset),
@@ -24,7 +33,7 @@ data class TlsOptions(
     val tlsCiphers: String = "",
     val disableGrease: Boolean = false,
     val enrollAddress: String = "",
-    val masqueSni: String = "",
+    val masqueSni: String = DEFAULT_MASQUE_SNI,
     val apiHost: String = "",
     val apiSni: String = "",
     val tls13Ciphers: String = "",
@@ -131,7 +140,7 @@ data class TlsOptions(
                 tlsCiphers = json.optString("tlsCiphers"),
                 disableGrease = json.optBoolean("disableGrease", false),
                 enrollAddress = json.optString("enrollAddress"),
-                masqueSni = json.optString("masqueSni"),
+                masqueSni = json.optString("masqueSni").ifBlank { DEFAULT_MASQUE_SNI },
                 apiHost = json.optString("apiHost"),
                 apiSni = json.optString("apiSni"),
                 tls13Ciphers = json.optString("tls13Ciphers"),

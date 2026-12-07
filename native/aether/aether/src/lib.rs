@@ -1424,7 +1424,7 @@ pub async fn run_embedded(
     } else {
         peer
     };
-    run_masque_tunnel_embedded(
+    let result = run_masque_tunnel_embedded(
         &identity,
         dial,
         ech,
@@ -1433,7 +1433,15 @@ pub async fn run_embedded(
         &mut endpoint,
         &mut ready,
     )
-    .await
+    .await;
+    if let Err(error) = &result {
+        if error.to_string().contains("data-plane validation timeout") {
+            let proof = attempt_proof(masque_framing());
+            lastconn::forget(&lastconn_path(&config_path), &peer.to_string(), &proof);
+            log::warn!("[-] forgot {peer} after its data-plane validation failed; next connect will try another endpoint");
+        }
+    }
+    result
 }
 
 /// Reserve the public proxy before any identity or tunnel startup awaits.

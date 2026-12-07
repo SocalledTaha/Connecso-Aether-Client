@@ -359,6 +359,12 @@ object AutoPlanner {
         // A route remembered from a build or a setup that can no longer offer
         // it -- bridges since deleted, say -- is a memory of nothing.
         val known = remembered?.plannedAs?.takeIf { it in offered }
+        // On a network with no saved result, give the two fast MASQUE framings
+        // their first attempt before starting the slower fallback engines.
+        // Tor and then Psiphon share one lane so their first attempts stay in
+        // that order; later connections still use the remembered winning route.
+        val firstSearchHere = options.wholeDevice && options.chainAvailable &&
+            known == null && !options.engineFailedHere
         // Going first is a bet that costs ENGINE_REMEMBERED_MS when it loses,
         // and it used to be placed on evidence that never expired: the engine
         // connecting once, anywhere, set a flag for the life of the install. A
@@ -366,7 +372,7 @@ object AutoPlanner {
         // filtered mobile network by waiting two and a half minutes for a
         // tunnel that network does not carry -- twice, once per pass -- before
         // trying anything that would have worked.
-        val aetherLikely = !options.engineFailedHere &&
+        val aetherLikely = !firstSearchHere && !options.engineFailedHere &&
             (known == AutoRoute.AETHER || (known == null && options.engineWorkedBefore))
 
         if (!options.wholeDevice || !options.chainAvailable) {
@@ -379,7 +385,19 @@ object AutoPlanner {
         val aether = aetherLane(options, remembered)
         val tor = offered.filter { it.carrier == Carrier.TOR }
         val psiphon = listOf(AutoRoute.PSIPHON)
-        val race = if (known?.carrier == Carrier.TOR) {
+        val race = if (firstSearchHere) {
+            val firstFramings = listOf(AutoRoute.AETHER_H2_QUICK, AutoRoute.AETHER_H3_QUICK)
+                .filter { it in offered }
+            val fallbacks = tor + psiphon
+            AutoStep.Race(
+                listOfNotNull(
+                    firstFramings.takeIf { it.isNotEmpty() }?.let { Lane(it, 0L) },
+                    fallbacks.takeIf { it.isNotEmpty() }?.let {
+                        Lane(it, budgetMs(AutoRoute.AETHER_H2_QUICK) + budgetMs(AutoRoute.AETHER_H3_QUICK))
+                    },
+                ),
+            )
+        } else if (known?.carrier == Carrier.TOR) {
             // Tor worked here, so it goes at once; Psiphon, which evidently did
             // not, after it.
             AutoStep.Race(
